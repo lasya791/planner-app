@@ -1010,11 +1010,7 @@ a { color: inherit; text-decoration: none; }
   .brand-word { display: none; }
 }
 
-@media (max-width: 1400px) {
+@media (max-width: 1600px) {
   .tabs a { padding: 7px 8.5px; font-size: 12.5px; }
   .tabs { gap: 1px; }
-}
-
-@media (min-width: 1401px) {
-  .tabs a { padding: 7px 11px; font-size: 13px; }
 }
