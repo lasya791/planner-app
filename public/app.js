@@ -1112,7 +1112,10 @@ function renderDay() {
     <div class="day-grid">
       <div class="stack">
         <section class="card">
-          <h3 class="card-title">Three things for today</h3>
+          <div class="card-head-row">
+            <h3 class="card-title">Three things for today</h3>
+            <span class="card-count">${day.top.filter((t) => t.done).length} of ${day.top.length}</span>
+          </div>
           <div class="three">${rows}</div>
         </section>
         <section class="card journal-card">
@@ -1137,7 +1140,10 @@ function renderDay() {
       </div>
       <div class="stack">
         <section class="card">
-          <h3 class="card-title">Habits</h3>
+          <div class="card-head-row">
+            <h3 class="card-title">Habits</h3>
+            <span class="card-count">${habitList.length ? `${habitList.filter((h) => h.checks && h.checks[k]).length} of ${habitList.length}` : 'None yet'}</span>
+          </div>
           <div class="habit-list">${habitRows}</div>
         </section>
       </div>
