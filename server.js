@@ -300,4 +300,9 @@ async function purgeTestUsers() {
 app.listen(PORT, () => {
   console.log(`planner listening on ${PORT} (store: ${store.backend})`);
   purgeTestUsers();
+  if (process.env.MIGRATE_FROM && store.migrateFrom) {
+    store.migrateFrom(process.env.MIGRATE_FROM)
+      .then((n) => console.log(`migration finished: ${n} documents`))
+      .catch((err) => console.error('migration failed', err && err.message));
+  }
 });

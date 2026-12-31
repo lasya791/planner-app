@@ -81,10 +81,40 @@ async function putJSON(path, data) {
   return updateJSON(path, () => data);
 }
 
+// One-off copy of every document from another database (used when moving
+// hosting or a database provider). Safe to run repeatedly: it upserts.
+async function migrateFrom(sourceUrl) {
+  if (!sourceUrl) return 0;
+  const { Pool: SourcePool } = require('pg');
+  const sourceHost = (() => { try { return new URL(sourceUrl).hostname; } catch (e) { return ''; } })();
+  const source = new SourcePool({
+    connectionString: sourceUrl,
+    ssl: process.env.PGSSL === 'require' || sourceHost.includes('.') ? { rejectUnauthorized: false } : false,
+    max: 2,
+    connectionTimeoutMillis: 10000,
+  });
+  try {
+    const res = await source.query('SELECT path, data, updated_at FROM documents');
+    let copied = 0;
+    for (const row of res.rows) {
+      await pool.query(
+        `INSERT INTO documents (path, data, updated_at) VALUES ($1, $2, $3)
+         ON CONFLICT (path) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+        [row.path, row.data, row.updated_at]
+      );
+      copied += 1;
+    }
+    console.log(`migrated ${copied} documents`);
+    return copied;
+  } finally {
+    await source.end().catch(() => {});
+  }
+}
+
 async function ping() {
   await ensureSchema();
   await pool.query('SELECT 1');
   return true;
 }
 
-module.exports = { getJSON, putJSON, updateJSON, ping, backend: 'postgres' };
+module.exports = { getJSON, putJSON, updateJSON, ping, migrateFrom, backend: 'postgres' };
