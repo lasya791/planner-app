@@ -1787,6 +1787,9 @@ function noteLineInfo(value, caret) {
 
 function syncNoteField(el) {
   setPath(state.doc, 'notes', el.value);
+  // A new line made by Enter has to grow the box in the same breath, or the
+  // last line sits below the edge until she types again.
+  autoGrow(el);
   touch();
 }
 
