@@ -911,9 +911,11 @@ function relaxSpelling(root) {
 // that can hold a sentence is a textarea that sizes itself to what is in it.
 function autoGrow(el) {
   if (!el || !el.classList || !el.classList.contains('grow')) return;
-  el.style.height = 'auto';
+  // Measure from nothing: a box that already has a height reports that height
+  // back, which left rows taller than their words after a resize.
+  el.style.height = '0px';
   const next = el.scrollHeight;
-  if (next) el.style.height = `${next + 2}px`;
+  el.style.height = next ? `${next}px` : '';
 }
 
 function growAll(root) {
@@ -921,6 +923,13 @@ function growAll(root) {
   if (!scope || !scope.querySelectorAll) return;
   scope.querySelectorAll('textarea.grow').forEach(autoGrow);
 }
+
+// A narrower window means different line breaks, so the boxes are measured again.
+let growTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(growTimer);
+  growTimer = setTimeout(() => growAll(els.view), 120);
+});
 
 // Keep the tab row pinned to its start whenever every tab already fits, so a
 // click never leaves the first label clipped by a pixel or two.
