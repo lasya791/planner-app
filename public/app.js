@@ -1274,6 +1274,64 @@ function renderJournal() {
     <div id="journal-list" class="stack">${journalListHTML(entries)}</div>`;
 }
 
+const HABIT_DOTS = ['var(--dot-coral)', 'var(--dot-lilac)', 'var(--gold)', 'var(--sage)', 'var(--olive)', 'var(--accent)'];
+function habitColor(i) { return HABIT_DOTS[i % HABIT_DOTS.length]; }
+
+function habitCount(habit, monthKey, total) {
+  let done = 0;
+  for (let i = 1; i <= total; i += 1) if (habit.checks && habit.checks[`${monthKey}-${pad(i)}`]) done += 1;
+  return done;
+}
+
+function habitsLine(points) {
+  if (!points.length) return '';
+  const W = 640, H = 150, pad = 26;
+  const step = points.length > 1 ? (W - pad * 2) / (points.length - 1) : 0;
+  const xy = points.map((p, i) => [pad + i * step, H - pad - (Math.min(100, p.value) / 100) * (H - pad * 2)]);
+  const d = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+  const dots = xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" fill="var(--accent)"><title>${esc(points[i].label)}: ${Math.round(points[i].value)}%</title></circle>`).join('');
+  const labels = points.map((p, i) => `<text x="${xy[i][0].toFixed(1)}" y="${H - 6}" class="axis">${esc(p.label)}</text>`).join('');
+  return `<svg class="money-line" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Completion over the last six months">
+    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="var(--line)" stroke-width="1" />
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+    ${dots}${labels}
+  </svg>`;
+}
+
+function habitsGraph(habitList, y, m, key, total) {
+  const monthNames = MONTHS.map((n) => n.slice(0, 3));
+  if (!habitList.length) {
+    return `<section class="card"><p class="empty-hint">Add a habit and its graph appears here.</p></section>`;
+  }
+  const rows = habitList.map((h, i) => {
+    const done = habitCount(h, key, total);
+    return { label: h.name, value: done, display: `${Math.round((done / total) * 100)}%`, color: habitColor(i) };
+  });
+  const months = [];
+  for (let back = 5; back >= 0; back -= 1) {
+    const dt = new Date(y, m - back, 1);
+    const k = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}`;
+    const days = daysInMonth(dt.getFullYear(), dt.getMonth());
+    let ticks = 0;
+    habitList.forEach((h) => { ticks += habitCount(h, k, days); });
+    const possible = habitList.length * days;
+    months.push({ label: monthNames[dt.getMonth()], value: possible ? (ticks / possible) * 100 : 0 });
+  }
+  const totalTicks = rows.reduce((t, r) => t + r.value, 0);
+  const possible = habitList.length * total;
+  const overall = possible ? Math.round((totalTicks / possible) * 100) : 0;
+  return `<div class="habit-graph">
+    <section class="card">
+      <div class="card-head-row"><h3 class="card-title">Completion this month</h3><span class="card-count">${overall}% overall</span></div>
+      ${moneyBars(rows)}
+    </section>
+    <section class="card money-wide">
+      <div class="card-head-row"><h3 class="card-title">The last six months</h3><span class="card-count">${Math.round(months.reduce((t, x) => t + x.value, 0) / months.length)}% average</span></div>
+      ${habitsLine(months)}
+    </section>
+  </div>`;
+}
+
 function renderHabits() {
   const d = state.cursor;
   const y = d.getFullYear();
@@ -1281,32 +1339,9 @@ function renderHabits() {
   const key = `${y}-${pad(m + 1)}`;
   const total = daysInMonth(y, m);
   const habitList = habits();
+  const mode = state.habitsMode || 'list';
 
-  const head = Array.from({ length: total }, (_, i) => {
-    const day = i + 1;
-    const dow = new Date(y, m, day).getDay();
-    return `<th class="${dow === 0 || dow === 6 ? 'weekend' : ''}">${day}</th>`;
-  }).join('');
-
-  const body = habitList.length
-    ? habitList.map((h) => {
-      let done = 0;
-      const cells = Array.from({ length: total }, (_, i) => {
-        const k = `${key}-${pad(i + 1)}`;
-        const on = Boolean(h.checks && h.checks[k]);
-        if (on) done += 1;
-        const dow = new Date(y, m, i + 1).getDay();
-        return `<td><button class="cell ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}">✓</button></td>`;
-      }).join('');
-      return `<tr>
-        <td class="name">${esc(h.name)} <button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></td>
-        ${cells}
-        <td class="count" data-count="${h.id}">${done}</td>
-      </tr>`;
-    }).join('')
-    : '';
-
-  els.view.innerHTML = `
+  const head = `
     <div class="page-head">
       <div>
         <h2>Habits</h2>
@@ -1314,25 +1349,54 @@ function renderHabits() {
       </div>
       ${periodNav('month', 'Previous month', 'Next month')}
     </div>
+    <div class="money-toggle" role="tablist">
+      <button class="${mode === 'list' ? 'on' : ''}" data-habits-mode="list" type="button">List</button>
+      <button class="${mode === 'graph' ? 'on' : ''}" data-habits-mode="graph" type="button">Graph</button>
+    </div>`;
+
+  if (mode === 'graph') {
+    els.view.innerHTML = head + habitsGraph(habitList, y, m, key, total);
+    return;
+  }
+
+  const headCells = Array.from({ length: total }, (_, i) => {
+    const day = i + 1;
+    const dow = new Date(y, m, day).getDay();
+    return `<th class="${dow === 0 || dow === 6 ? 'weekend' : ''}">${day}</th>`;
+  }).join('');
+
+  const body = habitList.length
+    ? habitList.map((h, hi) => {
+      let done = 0;
+      const cells = Array.from({ length: total }, (_, i) => {
+        const k = `${key}-${pad(i + 1)}`;
+        const on = Boolean(h.checks && h.checks[k]);
+        if (on) done += 1;
+        const dow = new Date(y, m, i + 1).getDay();
+        return `<td class="${dow === 0 || dow === 6 ? 'weekend' : ''}"><button class="cell dot ${on ? 'on' : ''}" style="--dot:${habitColor(hi)}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button></td>`;
+      }).join('');
+      return `<tr>
+        <td class="name"><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></td>
+        ${cells}
+        <td class="count" data-count="${h.id}">${done}</td>
+      </tr>`;
+    }).join('')
+    : '';
+
+  els.view.innerHTML = `${head}
     <section class="card">
-      <div class="add-row" style="margin:0 0 16px">
-        <input type="text" data-add-input="habits" placeholder="Add a habit, like read 10 pages" />
+      <div class="add-row" style="margin:0 0 14px">
+        <textarea class="grow add-input" rows="1" data-add-input="habits" placeholder="Add a habit, like read 10 pages"></textarea>
         <button data-add="habits">Add</button>
       </div>
       ${habitList.length
     ? `<div class="table-wrap"><table class="habit-table">
-          <thead><tr><th class="name"></th>${head}<th class="count"></th></tr></thead>
+          <thead><tr><th class="name"></th>${headCells}<th class="count"></th></tr></thead>
           <tbody>${body}</tbody>
         </table></div>`
-    : '<p class="empty-hint">Add your first habit above. Every day gets a box to tick.</p>'}
+    : '<p class="empty-hint">Add your first habit above. Every day of the month gets a box to tick.</p>'}
     </section>`;
 }
-
-
-/* -------------------------------- progress -------------------------------- */
-
-const MOOD_SCORE = { low: 1, flat: 2, okay: 3, good: 4, great: 5 };
-const MOOD_WORD = ['', 'Low', 'Flat', 'Okay', 'Good', 'Great'];
 
 function lastDays(n) {
   const out = [];
@@ -1962,7 +2026,7 @@ function addToList(path, value) {
 }
 
 function onClick(e) {
-  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode]');
+  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode],[data-habits-mode]');
   if (!target) return;
 
   if (target.hasAttribute('data-habit') && target.tagName !== 'INPUT') {
@@ -2052,6 +2116,13 @@ function onClick(e) {
     if (idx >= 0) list.splice(idx, 1);
     touch();
     route();
+    return;
+  }
+
+  const habitsMode = target.getAttribute('data-habits-mode');
+  if (habitsMode) {
+    state.habitsMode = habitsMode;
+    renderHabits();
     return;
   }
 

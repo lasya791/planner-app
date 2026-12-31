@@ -1511,3 +1511,37 @@ textarea.is-scrollable {
 textarea.is-scrollable.is-scrolled {
   box-shadow: inset 0 16px 16px -18px rgba(26, 21, 18, 0.18), inset 0 -20px 18px -20px rgba(26, 21, 18, 0.22);
 }
+
+/* ---- habits: the whole month on one grid, at any width ----------------- */
+.habit-table { table-layout: fixed; width: 100%; }
+.habit-table th.name, .habit-table td.name { width: 32%; max-width: 240px; white-space: normal; }
+.hname {
+  display: inline-block;
+  max-width: calc(100% - 18px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.habit-table td .cell.dot {
+  width: 18px; height: 18px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: transparent;
+  font-size: 0;
+}
+.habit-table td .cell.dot.on { background: var(--dot); border-color: var(--dot); }
+.habit-table td .cell.dot:active { transform: scale(0.92); }
+.habit-table th.weekend, .habit-table td.weekend { background: rgba(108, 60, 60, 0.035); }
+.habit-graph { display: grid; gap: 16px; }
+
+@media (max-width: 720px) {
+  .habit-table th.name, .habit-table td.name { width: 88px; max-width: 88px; }
+  .habit-table th, .habit-table td { padding: 3px 0; }
+  .habit-table th { font-size: 8px; letter-spacing: 0; }
+  .habit-table td .cell.dot { width: 100%; height: 16px; border-radius: 3px; }
+  .habit-table td.count { width: 16px; font-size: 9.5px; }
+  .habit-table td.name .del { font-size: 11px; margin-left: 1px; padding: 0; }
+  .table-wrap { overflow-x: visible; }
+}
