@@ -13,6 +13,8 @@
   --warn: #a35a41;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --input-bg: #fffefb;
+  --glow: #fffdf8;
   --radius: 14px;
 }
 
@@ -30,9 +32,33 @@ html, body {
 }
 
 body {
-  background-image: radial-gradient(120% 80% at 50% -10%, #fffdf8 0%, rgba(255, 253, 248, 0) 60%);
+  background-image: radial-gradient(120% 80% at 50% -10%, var(--glow) 0%, rgba(255, 253, 248, 0) 60%);
   min-height: 100vh;
 }
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #1b1916;
+  --paper-deep: #232019;
+  --card: #221f1a;
+  --ink: #ece4d6;
+  --soft: #b3a898;
+  --muted: #8a8071;
+  --line: #3a342c;
+  --line-soft: #2e2922;
+  --accent: #8ba37e;
+  --accent-ink: #b3c8a6;
+  --accent-wash: #2a3226;
+  --warn: #d38d6c;
+  --input-bg: #262218;
+  --glow: #26221c;
+}
+
+[data-theme="dark"] .topbar { background: rgba(27, 25, 22, 0.9); }
+[data-theme="dark"] .btn-primary { background: #6f8563; color: #f4f2ea; }
+[data-theme="dark"] .auth-card { box-shadow: 0 24px 60px -40px rgba(0, 0, 0, 0.8); }
+[data-theme="dark"] .sheet-card { box-shadow: 0 30px 70px -40px rgba(0, 0, 0, 0.9); }
+[data-theme="dark"] .banner { background: #33261d; border-color: #4a3628; color: #e0b193; }
 
 .hidden { display: none !important; }
 
@@ -122,7 +148,7 @@ a { color: inherit; text-decoration: none; }
   padding: 11px 13px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fffefb;
+  background: var(--input-bg);
   outline: none;
 }
 .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
@@ -364,7 +390,7 @@ a { color: inherit; text-decoration: none; }
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 8px 10px;
-  background: #fffefb;
+  background: var(--input-bg);
   outline: none;
   font-size: 14px;
 }
@@ -394,14 +420,14 @@ a { color: inherit; text-decoration: none; }
   border: 1px solid var(--line-soft);
   border-radius: 10px;
   padding: 7px 8px;
-  background: #fffefb;
+  background: var(--input-bg);
   text-align: left;
   display: flex;
   flex-direction: column;
   gap: 3px;
   transition: border-color 0.15s, background 0.15s;
 }
-.cal-cell:hover { border-color: var(--accent); background: #fff; }
+.cal-cell:hover { border-color: var(--accent); background: var(--input-bg); }
 .cal-cell.is-out { background: transparent; border-color: transparent; color: var(--muted); }
 .cal-cell.is-today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .cal-cell .num { font-size: 13px; color: var(--soft); }
@@ -471,7 +497,7 @@ a { color: inherit; text-decoration: none; }
   border: 1px solid var(--line-soft);
   border-radius: 12px;
   padding: 12px 11px 14px;
-  background: #fffefb;
+  background: var(--input-bg);
   display: flex;
   flex-direction: column;
   min-height: 240px;
@@ -503,7 +529,7 @@ a { color: inherit; text-decoration: none; }
 .habit-pip {
   width: 18px; height: 18px; border-radius: 5px;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--input-bg);
   display: grid; place-items: center;
   font-size: 10px;
   color: transparent;
@@ -604,7 +630,7 @@ a { color: inherit; text-decoration: none; }
 .habit-table td.count { color: var(--muted); font-size: 11.5px; width: 26px; }
 .habit-table td .cell {
   width: 20px; height: 20px; border-radius: 5px;
-  border: 1px solid var(--line); background: #fff;
+  border: 1px solid var(--line); background: var(--input-bg);
   display: inline-grid; place-items: center;
   font-size: 10px; color: transparent; padding: 0;
 }

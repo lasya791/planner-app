@@ -1277,6 +1277,21 @@ function onClick(e) {
   }
 }
 
+function applyTheme(theme) {
+  const dark = theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const btn = document.getElementById('theme-btn');
+  if (btn) btn.textContent = dark ? 'Light' : 'Dark';
+  try { localStorage.setItem('planner:theme', dark ? 'dark' : 'light'); } catch (err) { /* private mode */ }
+}
+
+function initTheme() {
+  let stored = null;
+  try { stored = localStorage.getItem('planner:theme'); } catch (err) { stored = null; }
+  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  applyTheme(stored || (prefersDark ? 'dark' : 'light'));
+}
+
 function bindShell() {
   els.view.addEventListener('input', onInput);
   els.view.addEventListener('click', onClick);
@@ -1296,6 +1311,9 @@ function bindShell() {
   });
 
   document.getElementById('signout').addEventListener('click', signOut);
+  document.getElementById('theme-btn').addEventListener('click', () => {
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  });
   document.getElementById('export-btn').addEventListener('click', exportData);
   document.getElementById('import-file').addEventListener('change', importData);
 
@@ -1335,6 +1353,7 @@ function bindShell() {
 /* --------------------------------- boot ---------------------------------- */
 
 async function boot() {
+  initTheme();
   bindAuth();
   bindShell();
   try {
