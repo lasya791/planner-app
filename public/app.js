@@ -703,7 +703,25 @@ async function openPlanner() {
   showSetup();
 }
 
+function saveJsonFile(name, payload) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// The readable backup is a real, unencrypted copy of everything she wrote. It
+// is offered, but never quietly: the warning is the point of the button.
 function exportData() {
+  if (state.dek) {
+    const ok = window.confirm('This backup is not encrypted. Anyone who opens the file can read every word in your planner.\n\nUse "Encrypted backup" if you want a copy that stays locked. Continue with the readable one?');
+    if (!ok) return;
+  }
   try {
     const payload = {
       app: 'planner',
@@ -712,17 +730,39 @@ function exportData() {
       email: state.email,
       doc: state.doc,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `planner-backup-${todayKey()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    saveJsonFile(`planner-backup-${todayKey()}.json`, payload);
   } catch (err) {
     window.alert('Could not build the file just now.');
+  }
+}
+
+// A backup that stays locked: the keyring plus the ciphertext. Restoring it
+// needs the passphrase or the recovery key, so the file itself is harmless.
+async function exportEncrypted() {
+  const btn = document.getElementById('export-enc-btn');
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Preparing...';
+  try {
+    const live = await api('GET', '/api/sealed');
+    if (!live || !live.sealed || !live.keyring) {
+      window.alert('This account is not encrypted yet, so there is nothing to back up that way.');
+      return;
+    }
+    saveJsonFile(`planner-encrypted-${todayKey()}.json`, {
+      app: 'planner',
+      version: 1,
+      kind: 'planner-encrypted-backup',
+      exportedAt: new Date().toISOString(),
+      email: state.email,
+      keyring: live.keyring,
+      sealed: live.sealed,
+    });
+  } catch (err) {
+    window.alert('Could not build the file just now.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
   }
 }
 
@@ -1727,6 +1767,7 @@ function bindShell() {
     applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   });
   document.getElementById('export-btn').addEventListener('click', exportData);
+  document.getElementById('export-enc-btn').addEventListener('click', exportEncrypted);
   document.getElementById('pdf-btn').addEventListener('click', downloadPdf);
   document.getElementById('import-file').addEventListener('change', importData);
 
