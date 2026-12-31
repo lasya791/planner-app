@@ -9,6 +9,8 @@ const DOW_LETTER = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 const els = {
   auth: document.getElementById('auth'),
+  lock: document.getElementById('lock'),
+  setup: document.getElementById('setup'),
   app: document.getElementById('app'),
   view: document.getElementById('view'),
   tabs: document.getElementById('tabs'),
@@ -30,6 +32,12 @@ const pickerEls = {
 const state = {
   email: null,
   doc: null,
+  dek: null,
+  dekRaw: null,
+  keyring: null,
+  sealed: null,
+  legacyPlaintext: false,
+  recoveryText: null,
   view: 'day',
   cursor: new Date(),
   dirty: false,
@@ -468,6 +476,10 @@ function setSave(mode) {
 }
 
 function mirror() {
+  if (state.dek) {
+    try { localStorage.removeItem('planner:doc'); } catch (err) { /* nothing cached */ }
+    return;
+  }
   try {
     localStorage.setItem('planner:doc', JSON.stringify({ email: state.email, at: Date.now(), doc: state.doc }));
   } catch (err) { /* storage full or blocked - the server copy still has it */ }
@@ -495,12 +507,15 @@ async function flush(keepalive) {
   state.inflight = true;
   setSave('saving');
   try {
-    const res = await fetch('/api/doc', {
+    const body = state.dek
+      ? { sealed: await cryptoLib().encryptDoc(state.dek, state.doc) }
+      : { doc: state.doc };
+    const res = await fetch(state.dek ? '/api/sealed' : '/api/doc', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       keepalive: Boolean(keepalive),
-      body: JSON.stringify({ doc: state.doc }),
+      body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error('save failed');
     state.dirty = false;
@@ -578,6 +593,8 @@ function bindAuth() {
 
 function showAuth() {
   els.app.classList.add('hidden');
+  if (els.lock) els.lock.classList.add('hidden');
+  if (els.setup) els.setup.classList.add('hidden');
   els.auth.classList.remove('hidden');
 }
 
@@ -587,7 +604,80 @@ function showBanner(text) {
 }
 function hideBanner() { els.banner.classList.add('hidden'); }
 
+function cryptoLib() {
+  return window.PlannerCrypto;
+}
+
+function showLock() {
+  els.auth.classList.add('hidden');
+  els.setup.classList.add('hidden');
+  els.app.classList.add('hidden');
+  els.lock.classList.remove('hidden');
+  const field = document.getElementById('lock-pass');
+  if (field) field.focus();
+}
+
+function showSetup() {
+  els.auth.classList.add('hidden');
+  els.lock.classList.add('hidden');
+  els.app.classList.add('hidden');
+  els.setup.classList.remove('hidden');
+}
+
+function enterApp() {
+  els.auth.classList.add('hidden');
+  els.lock.classList.add('hidden');
+  els.setup.classList.add('hidden');
+  els.app.classList.remove('hidden');
+  els.accountEmail.textContent = state.email;
+  if (!location.hash) {
+    location.hash = `#/day/${todayKey()}`;
+  } else {
+    route();
+  }
+}
+
+// Writes the document as ciphertext, reads it straight back, decrypts it and
+// compares. Only then is the readable copy retired. If any step fails the
+// readable copy stays exactly where it was.
+async function migrateToSealed(preferred) {
+  let plainDoc = null;
+  try { plainDoc = (await api('GET', '/api/doc')).doc; } catch (err) { plainDoc = null; }
+  const source = normaliseDoc(preferred || plainDoc || emptyDoc());
+  const sealed = await cryptoLib().encryptDoc(state.dek, source);
+  await api('PUT', '/api/sealed', { sealed });
+  const check = await api('GET', '/api/sealed');
+  const round = await cryptoLib().decryptDoc(state.dek, check.sealed);
+  if (JSON.stringify(round) !== JSON.stringify(source)) {
+    throw new Error('The encrypted copy did not read back, so nothing was removed. Try again.');
+  }
+  await api('DELETE', '/api/plaintext');
+  state.sealed = check.sealed;
+  state.legacyPlaintext = false;
+  return round;
+}
+
+async function openWithKey(unlocked) {
+  state.dek = unlocked.dek;
+  state.dekRaw = unlocked.dekRaw;
+  let doc = null;
+  if (state.sealed) doc = await cryptoLib().decryptDoc(state.dek, state.sealed);
+  if (state.legacyPlaintext) doc = await migrateToSealed(doc);
+  state.doc = normaliseDoc(doc || emptyDoc());
+  mirror();
+  enterApp();
+}
+
 async function openPlanner() {
+  let enc = null;
+  try { enc = await api('GET', '/api/sealed'); } catch (err) { enc = null; }
+  if (enc && enc.keyring) {
+    state.keyring = enc.keyring;
+    state.sealed = enc.sealed;
+    state.legacyPlaintext = !!enc.legacyPlaintext;
+    showLock();
+    return;
+  }
   let doc = null;
   try {
     const result = await api('GET', '/api/doc');
@@ -605,14 +695,12 @@ async function openPlanner() {
   }
   state.doc = normaliseDoc(doc);
   mirror();
-  els.auth.classList.add('hidden');
-  els.app.classList.remove('hidden');
-  els.accountEmail.textContent = state.email;
-  if (!location.hash) {
-    location.hash = `#/day/${todayKey()}`;
-  } else {
-    route();
+  if (!cryptoLib() || !cryptoLib().available) {
+    enterApp();
+    showBanner('This browser cannot encrypt, so nothing new will be saved from here. Open the planner in Safari or Chrome over https.');
+    return;
   }
+  showSetup();
 }
 
 function exportData() {
@@ -699,6 +787,12 @@ async function signOut() {
   try { await api('POST', '/api/logout'); } catch (err) { /* ignore */ }
   state.doc = null;
   state.email = null;
+  state.dek = null;
+  state.dekRaw = null;
+  state.keyring = null;
+  state.sealed = null;
+  state.legacyPlaintext = false;
+  state.recoveryText = null;
   els.accountMenu.classList.add('hidden');
   showAuth();
 }
@@ -1671,10 +1765,141 @@ function bindShell() {
 
 /* --------------------------------- boot ---------------------------------- */
 
+
+/* -------------------------------- encryption ------------------------------ */
+
+async function createKey(pass) {
+  const made = await cryptoLib().createKeyring(pass);
+  await api('PUT', '/api/key', { keyring: made.keyring });
+  state.keyring = made.keyring;
+  state.dek = made.dek;
+  state.dekRaw = made.dekRaw;
+  state.recoveryText = made.recoveryText;
+  document.getElementById('recovery-key').textContent = made.recoveryText;
+  document.getElementById('setup-form').classList.add('hidden');
+  document.getElementById('setup-recovery').classList.remove('hidden');
+}
+
+async function finishSetup() {
+  const sealed = await cryptoLib().encryptDoc(state.dek, state.doc);
+  await api('PUT', '/api/sealed', { sealed });
+  const check = await api('GET', '/api/sealed');
+  const round = await cryptoLib().decryptDoc(state.dek, check.sealed);
+  if (JSON.stringify(round) !== JSON.stringify(state.doc)) {
+    throw new Error('The encrypted copy did not read back, so nothing was removed. Try again.');
+  }
+  state.sealed = check.sealed;
+  try { await api('DELETE', '/api/plaintext'); } catch (err) { /* nothing readable left */ }
+  state.legacyPlaintext = false;
+  state.recoveryText = null;
+  enterApp();
+}
+
+function bindCrypto() {
+  const lockErr = document.getElementById('lock-error');
+  document.getElementById('lock-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    lockErr.hidden = true;
+    const btn = document.getElementById('lock-go');
+    btn.disabled = true;
+    btn.textContent = 'Unlocking...';
+    try {
+      const pass = document.getElementById('lock-pass').value;
+      await openWithKey(await cryptoLib().unwrapWithPassphrase(pass, state.keyring));
+    } catch (err) {
+      lockErr.textContent = err.message || 'Could not unlock.';
+      lockErr.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Unlock';
+    }
+  });
+
+  document.getElementById('lock-recovery-toggle').addEventListener('click', () => {
+    document.getElementById('lock-form').classList.add('hidden');
+    document.getElementById('lock-recovery-form').classList.remove('hidden');
+  });
+  document.getElementById('lock-back').addEventListener('click', () => {
+    document.getElementById('lock-recovery-form').classList.add('hidden');
+    document.getElementById('lock-form').classList.remove('hidden');
+  });
+  document.getElementById('lock-recovery-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('lock-recovery-error');
+    errEl.hidden = true;
+    try {
+      const text = document.getElementById('lock-recovery').value;
+      await openWithKey(await cryptoLib().unwrapWithRecovery(text, state.keyring));
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not open with that key.';
+      errEl.hidden = false;
+    }
+  });
+
+  document.getElementById('setup-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('setup-error');
+    errEl.hidden = true;
+    const pass = document.getElementById('setup-pass').value;
+    const pass2 = document.getElementById('setup-pass2').value;
+    if (pass !== pass2) {
+      errEl.textContent = 'Those two passphrases are not the same.';
+      errEl.hidden = false;
+      return;
+    }
+    const btn = document.getElementById('setup-go');
+    btn.disabled = true;
+    btn.textContent = 'Creating...';
+    try {
+      await createKey(pass);
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not create your key.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Create my key';
+    }
+  });
+
+  document.getElementById('copy-recovery').addEventListener('click', async () => {
+    const b = document.getElementById('copy-recovery');
+    try { await navigator.clipboard.writeText(state.recoveryText || ''); } catch (err) { /* she can still read it off the screen */ }
+    b.textContent = 'Copied';
+    setTimeout(() => { b.textContent = 'Copy recovery key'; }, 1600);
+  });
+
+  const confirm = document.getElementById('recovery-confirm');
+  const go = document.getElementById('recovery-go');
+  const tail = () => (state.recoveryText || '').replace(/-/g, '').slice(-4);
+  confirm.addEventListener('input', () => {
+    go.disabled = confirm.value.trim().toUpperCase() !== tail();
+  });
+  go.addEventListener('click', async () => {
+    const errEl = document.getElementById('recovery-error');
+    if (confirm.value.trim().toUpperCase() !== tail()) {
+      errEl.textContent = 'Those four characters do not match the end of the key.';
+      errEl.hidden = false;
+      return;
+    }
+    errEl.hidden = true;
+    go.disabled = true;
+    go.textContent = 'Locking...';
+    try {
+      await finishSetup();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not finish. Nothing was removed, try again.';
+      errEl.hidden = false;
+      go.disabled = false;
+      go.textContent = 'Finish and open my planner';
+    }
+  });
+}
+
 async function boot() {
   initTheme();
   watchForUpdates();
   bindAuth();
+  bindCrypto();
   try {
     const cfg = await api('GET', '/api/config');
     if (cfg && cfg.private) {

@@ -39,6 +39,65 @@
   </div>
 </div>
 
+<div id="lock" class="auth hidden">
+  <div class="auth-card">
+    <div class="auth-mark">2027</div>
+    <h1>Unlock your planner</h1>
+    <p class="auth-sub">What you write is encrypted in this browser. Your passphrase opens it.</p>
+    <form id="lock-form">
+      <label class="field">
+        <span>Passphrase</span>
+        <input id="lock-pass" type="password" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" required placeholder="your passphrase" />
+      </label>
+      <p id="lock-error" class="auth-error" hidden></p>
+      <button id="lock-go" class="btn-primary" type="submit">Unlock</button>
+      <button id="lock-recovery-toggle" class="ghost wide" type="button">Use my recovery key instead</button>
+    </form>
+    <form id="lock-recovery-form" class="hidden">
+      <label class="field">
+        <span>Recovery key</span>
+        <input id="lock-recovery" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-..." />
+      </label>
+      <p id="lock-recovery-error" class="auth-error" hidden></p>
+      <button id="lock-recovery-go" class="btn-primary" type="submit">Open with recovery key</button>
+      <button id="lock-back" class="ghost wide" type="button">Back to passphrase</button>
+    </form>
+  </div>
+</div>
+
+<div id="setup" class="auth hidden">
+  <div class="auth-card">
+    <div class="auth-mark">2027</div>
+    <h1>Lock your planner</h1>
+    <p class="auth-sub">Everything you write is encrypted in this browser before it is saved. Nobody else can read it, not even the people running the server.</p>
+    <form id="setup-form">
+      <label class="field">
+        <span>Passphrase</span>
+        <input id="setup-pass" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="at least 8 characters" />
+      </label>
+      <label class="field">
+        <span>Passphrase again</span>
+        <input id="setup-pass2" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="same again" />
+      </label>
+      <p id="setup-error" class="auth-error" hidden></p>
+      <button id="setup-go" class="btn-primary" type="submit">Create my key</button>
+      <p class="auth-note">Use a passphrase you do not use anywhere else. It is separate from your login password.</p>
+    </form>
+    <div id="setup-recovery" class="hidden">
+      <p class="auth-sub">Write this down now. It is shown once, and it is the only other way in.</p>
+      <p id="recovery-key" class="recovery-key"></p>
+      <button id="copy-recovery" class="ghost wide" type="button">Copy recovery key</button>
+      <label class="field">
+        <span>Type the last four characters to prove you saved it</span>
+        <input id="recovery-confirm" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" maxlength="4" placeholder="XXXX" />
+      </label>
+      <p id="recovery-error" class="auth-error" hidden></p>
+      <button id="recovery-go" class="btn-primary" type="button" disabled>Finish and open my planner</button>
+      <p class="auth-note">If you lose both the passphrase and this key, nobody can recover the writing. That is what keeps everyone else out.</p>
+    </div>
+  </div>
+</div>
+
 <div id="app" class="app hidden">
   <header class="topbar">
     <div class="topbar-inner">
