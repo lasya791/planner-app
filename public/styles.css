@@ -1354,33 +1354,8 @@ textarea.grow:focus { outline: none; }
 .money-row textarea.money-label:focus { border-bottom-color: var(--accent); }
 .habit-row span { overflow-wrap: anywhere; }
 
-/* ---- reorder controls on the goal rows --------------------------------- */
+/* ---- the goal rows themselves ----------------------------------------- */
 .goal { align-items: flex-start; }
-.goal .grip {
-  color: var(--muted);
-  opacity: 0;
-  font-size: 14px;
-  line-height: 1.4;
-  cursor: grab;
-  padding: 2px 1px 0 0;
-  flex: none;
-  user-select: none;
-}
-.goal:hover .grip { opacity: 0.6; }
-.goal.dragging { opacity: 0.45; }
-.goal.drop-here { background: var(--accent-wash); box-shadow: inset 0 2px 0 var(--accent); }
-.goal .mv-row { display: flex; gap: 2px; flex: none; opacity: 0; }
-.goal:hover .mv-row { opacity: 1; }
-.goal .mv {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1;
-  padding: 3px 3px;
-  cursor: pointer;
-}
-.goal .mv:hover { color: var(--accent); }
 .three-row .del {
   border: 0;
   background: transparent;
@@ -1406,10 +1381,8 @@ textarea.grow:focus { outline: none; }
 }
 .add-thing:hover { color: var(--accent); border-color: var(--accent); }
 
-/* A finger has no hover, so the controls stay visible on a phone. */
+/* A finger has no hover, so the delete x stays visible on a phone. */
 @media (hover: none) {
-  .goal .grip { opacity: 0.45; }
-  .goal .mv-row { opacity: 1; }
   .goal .del { opacity: 0.6; }
   .three-row .del { opacity: 0.6; }
 }
@@ -1419,11 +1392,12 @@ textarea.grow:focus { outline: none; }
 .three-row input[type="checkbox"] { margin-top: 4px; }
 .goal input[type="checkbox"] { margin-top: 5px; }
 .three-row .del { margin-top: 3px; }
-.goal .del, .goal .mv-row { margin-top: 2px; }
+.goal .del { margin-top: 2px; }
 textarea.lined { resize: none; }
 
 /* ---- picking a goal up and dropping it anywhere ------------------------ */
-.goal .grip { touch-action: none; }
+/* The whole row is the handle: hold it and it lifts. */
+.goal { cursor: grab; }
 .goal-ghost {
   position: fixed;
   z-index: 80;
@@ -1440,4 +1414,5 @@ textarea.lined { resize: none; }
   margin: 2px 0;
 }
 body.dragging-goal { user-select: none; -webkit-user-select: none; cursor: grabbing; }
-body.dragging-goal .goal .grip { cursor: grabbing; }
+body.dragging-goal .goal { cursor: grabbing; }
+.goal textarea.grow { cursor: text; }
