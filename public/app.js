@@ -126,8 +126,23 @@ function deletePath(path) {
   if (Array.isArray(parent) && Number.isInteger(idx)) parent.splice(idx, 1);
 }
 
-// Moves one row inside a list and keeps her new order: the up/down buttons use
-// it on a phone, dragging uses it on a computer.
+// After a goal moves, add or delete, the rows still standing keep their places
+// but their positions in the document shift. This renumbers them in place so a
+// drop or a delete never has to rebuild the page.
+function renumberGoals(path) {
+  const rows = [...els.view.querySelectorAll('.goal')].filter((el) => el.getAttribute('data-goal-list') === path);
+  rows.forEach((el, i) => {
+    el.setAttribute('data-goal-index', String(i));
+    const box = el.querySelector('input[data-check]');
+    if (box) box.setAttribute('data-check', `${path}.${i}.done`);
+    const text = el.querySelector('textarea[data-bind]');
+    if (text) text.setAttribute('data-bind', `${path}.${i}.text`);
+    const del = el.querySelector('[data-del]');
+    if (del) del.setAttribute('data-del', `${path}.${i}`);
+  });
+}
+
+// Moves one row inside a list and keeps her new order.
 function moveInList(path, from, to) {
   const list = getPath(state.doc, path);
   if (!Array.isArray(list)) return;
@@ -928,6 +943,11 @@ function route() {
   const parts = raw.split('/').filter(Boolean);
   const view = VIEWS.includes(parts[0]) ? parts[0] : 'day';
   const key = parts[1] || '';
+  // Re-drawing the page she is already on must not move her: the scroll only
+  // goes back to the top when she has actually gone somewhere else.
+  const where = `${view}/${key}`;
+  const sameView = state.lastWhere === where;
+  state.lastWhere = where;
   state.view = view;
 
   if (view === 'day' || view === 'week') {
@@ -961,7 +981,7 @@ function route() {
 
   relaxSpelling(els.view);
   growAll(els.view);
-  window.scrollTo({ top: 0 });
+  if (!sameView) window.scrollTo({ top: 0 });
 }
 
 /* ------------------------------- fragments ------------------------------- */
@@ -1862,8 +1882,24 @@ function onClick(e) {
     if (!value) { if (input) input.focus(); return; }
     if (addPath === 'habits') ensureMonth(mkey(state.cursor));
     addToList(addPath, value);
-    if (input) input.value = '';
+    if (input) { input.value = ''; autoGrow(input); }
     touch();
+    if (addPath === 'yearGoals' || addPath.endsWith('.goals')) {
+      const list = getPath(state.doc, addPath);
+      const first = els.view.querySelector(`.goal[data-goal-list="${addPath}"]`);
+      const holder = first && first.parentNode;
+      if (holder && Array.isArray(list) && list.length) {
+        const made = document.createElement('div');
+        made.innerHTML = goalRow(addPath, list.length - 1, list[list.length - 1]);
+        const row = made.firstElementChild;
+        holder.appendChild(row);
+        renumberGoals(addPath);
+        relaxSpelling(row);
+        growAll(row);
+        if (input) input.focus();
+        return;
+      }
+    }
     route();
     return;
   }
@@ -1881,8 +1917,15 @@ function onClick(e) {
 
   const delPath = target.getAttribute('data-del');
   if (delPath) {
+    const goalEl = target.closest('.goal');
+    const listPath = goalEl && goalEl.getAttribute('data-goal-list');
     deletePath(delPath);
     touch();
+    if (goalEl && listPath && goalEl.parentNode) {
+      goalEl.parentNode.removeChild(goalEl);
+      renumberGoals(listPath);
+      return;
+    }
     route();
     return;
   }
@@ -2121,9 +2164,17 @@ function bindShell() {
     row.style.width = '';
     row.style.left = '';
     row.style.top = '';
-    if (placeholder.parentNode) placeholder.parentNode.removeChild(placeholder);
-    if (!commit || dropIndex === from) { route(); return; }
-    moveInList(path, from, dropIndex);
+    const list = getPath(state.doc, path);
+    if (!commit || dropIndex === from || !Array.isArray(list)) {
+      if (placeholder.parentNode) placeholder.parentNode.removeChild(placeholder);
+      return;
+    }
+    const [item] = list.splice(from, 1);
+    list.splice(dropIndex, 0, item);
+    placeholder.parentNode.insertBefore(row, placeholder);
+    placeholder.parentNode.removeChild(placeholder);
+    renumberGoals(path);
+    touch();
   }
 
   // Mouse and trackpad: press, hold a moment, then move.
