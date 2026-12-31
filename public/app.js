@@ -1184,9 +1184,11 @@ function sectionCard(title, body, note) {
 }
 
 function emptyChart(message) {
+  const guides = [22, 48, 74].map((y) => `<line x1="0" y1="${y}" x2="320" y2="${y}" stroke="currentColor" stroke-opacity="0.07" />`).join('');
   return `<div class="progress-empty">
     <svg viewBox="0 0 320 90" class="chart" aria-hidden="true">
-      <line x1="0" y1="89" x2="320" y2="89" stroke="currentColor" stroke-opacity="0.18" stroke-dasharray="3 4" />
+      ${guides}
+      <line x1="0" y1="90" x2="320" y2="90" stroke="currentColor" stroke-opacity="0.22" />
     </svg>
     <p>${esc(message)}</p>
   </div>`;
