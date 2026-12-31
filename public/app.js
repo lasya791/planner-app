@@ -1477,6 +1477,23 @@ function moneyLine(points, opts) {
   </svg>`;
 }
 
+
+// Keeps the four totals and the "left" line honest while she types, without
+// re-rendering the page and stealing the caret.
+function refreshMoneySummary(monthKey) {
+  const box = document.querySelector('.money-summary');
+  if (!box || !monthKey || !state.doc.finance[monthKey]) return;
+  const t = moneyTotals(moneyMonth(monthKey));
+  const cells = box.querySelectorAll('.sum-value');
+  if (cells.length === 4) {
+    cells[0].textContent = money(t.income);
+    cells[1].textContent = money(t.bills);
+    cells[2].textContent = money(t.expenses);
+    cells[3].textContent = money(t.left);
+    cells[3].className = `sum-value ${t.left < 0 ? 'neg' : 'pos'}`;
+  }
+}
+
 function renderMoney() {
   const d = state.cursor;
   const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
@@ -1718,6 +1735,7 @@ function onInput(e) {
   if (bind) {
     setPath(state.doc, bind, el.type === 'checkbox' ? el.checked : el.value);
     if (bind.startsWith('days.')) ensureDay(bind.split('.')[1]);
+    if (bind.startsWith('finance.')) refreshMoneySummary(bind.split('.')[1]);
     touch();
     return;
   }
