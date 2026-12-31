@@ -924,6 +924,17 @@ function growAll(root) {
   scope.querySelectorAll('textarea.grow').forEach(autoGrow);
 }
 
+// A quiet cue that a box holds more than it shows: a soft shade at the edge
+// where the writing continues.
+function refreshScrollCues(root) {
+  const scope = root || els.view;
+  if (!scope || !scope.querySelectorAll) return;
+  scope.querySelectorAll('textarea.notes-area, textarea.journal-area, textarea.month-notes, textarea.block-area').forEach((el) => {
+    el.classList.toggle('is-scrollable', el.scrollHeight > el.clientHeight + 1);
+    el.classList.toggle('is-scrolled', el.scrollTop > 2);
+  });
+}
+
 // A narrower window means different line breaks, so the boxes are measured again.
 let growTimer = null;
 window.addEventListener('resize', () => {
@@ -990,6 +1001,7 @@ function route() {
 
   relaxSpelling(els.view);
   growAll(els.view);
+  refreshScrollCues(els.view);
   if (!sameView) window.scrollTo({ top: 0 });
 }
 
@@ -1622,6 +1634,7 @@ function renderMoney() {
       </div>`;
     relaxSpelling(els.view);
     growAll(els.view);
+    refreshScrollCues(els.view);
     return;
   }
 
@@ -1643,6 +1656,7 @@ function renderMoney() {
     </div>`;
   relaxSpelling(els.view);
   growAll(els.view);
+  refreshScrollCues(els.view);
 }
 
 function renderProgress() {
@@ -1883,6 +1897,7 @@ function onInput(e) {
   const el = e.target;
   if (!el || !el.getAttribute) return;
   if (el.classList && el.classList.contains('grow')) autoGrow(el);
+  if (el.classList && (el.classList.contains('notes-area') || el.classList.contains('journal-area') || el.classList.contains('month-notes') || el.classList.contains('block-area'))) refreshScrollCues(els.view);
 
   if (el.hasAttribute('data-journal-search')) {
     const q = el.value.trim().toLowerCase();
@@ -2340,6 +2355,13 @@ function bindShell() {
     if (btn) btn.click();
   });
   els.view.addEventListener('input', onInput);
+  // Scroll events do not bubble, so they are caught on the way down.
+  els.view.addEventListener('scroll', (e) => {
+    const el = e.target;
+    if (el && el.classList && el.classList.contains('is-scrollable')) {
+      el.classList.toggle('is-scrolled', el.scrollTop > 2);
+    }
+  }, true);
   els.view.addEventListener('change', onInput);
   els.view.addEventListener('click', onClick);
 
