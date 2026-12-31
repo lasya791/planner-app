@@ -666,6 +666,11 @@ async function openWithKey(unlocked) {
   state.dek = unlocked.dek;
   state.dekRaw = unlocked.dekRaw;
   let doc = null;
+  if (!state.sealed) {
+    const enc = await api('GET', '/api/sealed');
+    state.sealed = (enc && enc.sealed) || null;
+    if (enc && enc.keyring) state.keyring = enc.keyring;
+  }
   if (state.sealed) doc = await cryptoLib().decryptDoc(state.dek, state.sealed);
   if (state.legacyPlaintext) doc = await migrateToSealed(doc);
   state.doc = normaliseDoc(doc || emptyDoc());
@@ -2050,7 +2055,8 @@ function lockNow() {
   state.dekRaw = null;
   state.doc = null;
   state.dirty = false;
-  state.sealed = null;
+  // Keep the ciphertext in memory: it is already encrypted, and dropping it
+  // made the next unlock open an empty document instead of her own.
   document.getElementById('lock-pass').value = '';
   const err = document.getElementById('lock-error');
   if (err) err.hidden = true;
