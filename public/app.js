@@ -1369,6 +1369,13 @@ function bindShell() {
 async function boot() {
   initTheme();
   bindAuth();
+  try {
+    const cfg = await api('GET', '/api/config');
+    if (cfg && cfg.private) {
+      const tab = document.querySelector('[data-auth-mode="signup"]');
+      if (tab) tab.classList.add('hidden');
+    }
+  } catch (err) { /* older server, leave both tabs */ }
   bindShell();
   try {
     const me = await api('GET', '/api/me');

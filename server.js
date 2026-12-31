@@ -17,6 +17,10 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 const COOKIE_NAME = 'planner_session';
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
 const USERS_PATH = 'users.json';
+const OWNER_EMAILS = (process.env.OWNER_EMAILS || '')
+  .split(',')
+  .map((value) => value.trim().toLowerCase())
+  .filter(Boolean);
 const PORT = process.env.PORT || 3000;
 
 /* ---------------------------------- auth --------------------------------- */
@@ -156,6 +160,10 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
+app.get('/api/config', (req, res) => {
+  res.json({ private: OWNER_EMAILS.length > 0 });
+});
+
 app.get('/api/me', (req, res) => {
   const uid = sessionUser(req);
   if (!uid) return res.status(401).json({ error: 'not signed in' });
@@ -176,6 +184,9 @@ app.post('/api/signup', async (req, res) => {
     if (!validEmail(email)) return res.status(400).json({ error: 'That email address does not look right.' });
     if (password.length < 8) return res.status(400).json({ error: 'Use a password with at least 8 characters.' });
     if (password.length > 200) return res.status(400).json({ error: 'That password is too long.' });
+    if (OWNER_EMAILS.length && !OWNER_EMAILS.includes(email)) {
+      return res.status(403).json({ error: 'This planner is private. Sign in with the account it was made for.' });
+    }
 
     const ip = req.ip || 'unknown';
     if (tooManyAttempts(ip)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes and try again.' });
