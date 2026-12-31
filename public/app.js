@@ -714,6 +714,22 @@ function keyFor(view, cursor) {
   return '';
 }
 
+// Her words: a red underline under "happyyy" is just noise. Every field she
+// writes in turns the browser's spelling and autocorrect off, and keeps
+// sentence capitalisation on so she is not fighting that instead.
+function relaxSpelling(root) {
+  if (!root) return;
+  const fields = root.querySelectorAll('textarea, input');
+  for (const el of fields) {
+    const type = (el.getAttribute('type') || 'text').toLowerCase();
+    if (type !== 'text' && type !== 'search') continue;
+    el.setAttribute('spellcheck', 'false');
+    el.setAttribute('autocorrect', 'off');
+    el.setAttribute('autocapitalize', 'sentences');
+    el.setAttribute('autocomplete', 'off');
+  }
+}
+
 // Keep the tab row pinned to its start whenever every tab already fits, so a
 // click never leaves the first label clipped by a pixel or two.
 function settleTabs() {
@@ -765,6 +781,7 @@ function route() {
   else if (view === 'progress') renderProgress();
   else renderNotes();
 
+  relaxSpelling(els.view);
   window.scrollTo({ top: 0 });
 }
 
