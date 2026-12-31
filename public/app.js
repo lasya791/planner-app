@@ -162,6 +162,7 @@ function ensureDay(key) {
   if (typeof d.journal.text !== 'string') d.journal.text = '';
   if (typeof d.journal.mood !== 'string') d.journal.mood = '';
   if (typeof d.evening !== 'string') d.evening = '';
+  if (!d.journal.text.trim() && (d.notes || '').trim()) d.journal.text = d.notes;
   return d;
 }
 
@@ -322,27 +323,6 @@ const TEMPLATES = [
       { key: 'plan', label: 'Study plan for today', type: 'area', placeholder: 'What, in what order, for how long' },
     ],
   },
-  {
-    id: 'notes',
-    name: 'Notes page',
-    where: 'day',
-    blurb: 'A clean lined page for a lecture, a chapter or a meeting.',
-    fields: [
-      { key: 'topic', label: 'Topic', type: 'text' },
-      { key: 'notes', label: '', type: 'area', placeholder: 'Notes' },
-      { key: 'follow', label: 'Follow up', type: 'area' },
-    ],
-  },
-  {
-    id: 'blank',
-    name: 'Blank page',
-    where: 'day',
-    blurb: 'A title and a lined page. Nothing else.',
-    fields: [
-      { key: 'title', label: 'Title', type: 'text' },
-      { key: 'body', label: '', type: 'area' },
-    ],
-  },
 ];
 
 function blockStore(where, key) {
@@ -446,7 +426,6 @@ function renderTemplates() {
       <h3 class="card-title">${esc(t.name)}</h3>
       <p class="tpl-blurb">${esc(t.blurb)}</p>
       <ul class="tpl-prompts">${prompts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-      <button class="mini-btn" data-template-insert="${t.id}" data-target="${targetKey}">Add to ${whereLabel}</button>
     </section>`;
   }).join('');
 
@@ -458,7 +437,7 @@ function renderTemplates() {
       </div>
     </div>
     <div class="tpl-grid">${cards}</div>
-    <p class="empty-hint">A page you add stays on that day or week. Open it again any time and it is exactly as you left it.</p>`;
+    <p class="empty-hint">To use one, open a day, week or month and press "Add a template page". A page you add keeps its own answers, and editing the template changes the prompts on every page made from it.</p>`;
 }
 
 function dayHasContent(key) {
@@ -905,20 +884,16 @@ function renderWeek() {
   remember('week', dkey(start));
   const end = addDays(start, 6);
   const today = todayKey();
-  const habitList = habits();
-
   const cols = DOW_SHORT.map((label, i) => {
     const day = addDays(start, i);
     const k = dkey(day);
     const entry = state.doc.days[k] || {};
-    const pips = habitList.map((h) => `<button class="habit-pip ${h.checks && h.checks[k] ? 'on' : ''}" data-habit="${h.id}" data-date="${k}" title="${esc(h.name)}" aria-label="${esc(h.name)}">✓</button>`).join('');
     return `<div class="week-col ${k === today ? 'is-today' : ''}">
       <button class="week-day" data-goto="day" data-key="${k}">
         <span class="dow">${label}</span>
         <span class="d">${day.getDate()}</span>
       </button>
       <textarea data-bind="days.${k}.plan" placeholder="…">${esc(entry.plan || '')}</textarea>
-      ${pips ? `<div class="week-habits">${pips}</div>` : ''}
     </div>`;
   }).join('');
 
@@ -974,32 +949,30 @@ function renderDay() {
           <h3 class="card-title">Three things for today</h3>
           <div class="three">${rows}</div>
         </section>
-        <section class="card">
+        <section class="card journal-card">
           <h3 class="card-title">Journal</h3>
           <p class="prompt">${esc(journalPrompt(k))}</p>
-          <textarea class="lined" data-bind="days.${k}.journal.text" placeholder="Write freely">${esc(day.journal.text || '')}</textarea>
+          <textarea class="lined" data-bind="days.${k}.journal.text" placeholder="Write the day out">${esc(day.journal.text || '')}</textarea>
           <div class="mood-row">
             <span class="mood-label">Mood</span>
             ${MOODS.map(([v, label]) => `<button type="button" class="mood ${day.journal.mood === v ? 'on' : ''}" data-mood="${v}" data-date="${k}">${label}</button>`).join('')}
           </div>
-          <label class="evening">
-            <span>Evening, one line</span>
-            <textarea class="lined small" data-bind="days.${k}.evening" placeholder="Before you close the day">${esc(day.evening || '')}</textarea>
-          </label>
-        </section>
-        <section class="card">
-          <h3 class="card-title">Notes</h3>
-          <textarea class="lined" data-bind="days.${k}.notes" placeholder="Write the day out">${esc(day.notes || '')}</textarea>
+          <div class="journal-foot">
+            <label class="good-line">
+              <span>One good thing</span>
+              <input class="single-line" type="text" data-bind="days.${k}.gratitude" value="${esc(day.gratitude || '')}" placeholder="Something worth keeping">
+            </label>
+            <label class="good-line">
+              <span>Evening, one line</span>
+              <input class="single-line" type="text" data-bind="days.${k}.evening" value="${esc(day.evening || '')}" placeholder="Before you close the day">
+            </label>
+          </div>
         </section>
       </div>
       <div class="stack">
         <section class="card">
           <h3 class="card-title">Habits</h3>
           <div class="habit-list">${habitRows}</div>
-        </section>
-        <section class="card">
-          <h3 class="card-title">One good thing</h3>
-          <input class="single-line" type="text" data-bind="days.${k}.gratitude" value="${esc(day.gratitude || '')}" placeholder="Something worth remembering">
         </section>
       </div>
     </div>
