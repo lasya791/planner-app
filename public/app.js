@@ -2028,48 +2028,118 @@ function showUpdateBar() {
 }
 
 function bindShell() {
-  // Reordering year and month goals: drag the grip on a computer, or use the
-  // up and down arrows, which work everywhere including a phone.
-  let dragGoal = null;
-  els.view.addEventListener('dragstart', (e) => {
+  // Reordering goals: pick a row up by its grip and drop it anywhere in the
+  // list, in one motion. The row follows the finger, the others move out of the
+  // way as it passes them, and a dashed gap shows where it will land. On a
+  // phone it is a short hold on the grip; a swipe anywhere else still scrolls.
+  let goalDrag = null;
+  let holdTimer = null;
+  let pressStart = null;
+
+  function goalRows() {
+    return [...els.view.querySelectorAll('.goal')];
+  }
+
+  function beginGoalDrag(row, startEvent) {
+    const rect = row.getBoundingClientRect();
+    const placeholder = document.createElement('div');
+    placeholder.className = 'goal-placeholder';
+    placeholder.style.height = `${rect.height}px`;
+    row.parentNode.insertBefore(placeholder, row);
+    row.classList.add('goal-ghost');
+    row.style.width = `${rect.width}px`;
+    row.style.left = `${rect.left}px`;
+    row.style.top = `${rect.top}px`;
+    document.body.classList.add('dragging-goal');
+    goalDrag = {
+      row,
+      placeholder,
+      path: row.getAttribute('data-goal-list'),
+      from: Number(row.getAttribute('data-goal-index')),
+      offsetY: Math.max(0, Math.min(rect.height, startEvent.clientY - rect.top)),
+      dropIndex: Number(row.getAttribute('data-goal-index')),
+    };
+    row.setAttribute('data-goal-index', String(goalDrag.dropIndex));
+  }
+
+  function moveGoalDrag(ev) {
+    if (!goalDrag) return;
+    const { row, placeholder } = goalDrag;
+    row.style.top = `${ev.clientY - goalDrag.offsetY}px`;
+    // Where would it land? Compare against the middle of every other row.
+    const others = goalRows().filter((el) => el !== row);
+    let target = null;
+    for (const el of others) {
+      const r = el.getBoundingClientRect();
+      if (ev.clientY > r.top + r.height / 2) target = el;
+    }
+    const parent = placeholder.parentNode;
+    if (target) {
+      if (target.nextSibling !== placeholder) parent.insertBefore(placeholder, target.nextSibling);
+    } else if (parent.firstChild !== placeholder) {
+      parent.insertBefore(placeholder, parent.firstChild);
+    }
+    const order = [...parent.children].filter((el) => el === placeholder || (el.classList && el.classList.contains('goal') && el !== row));
+    goalDrag.dropIndex = order.indexOf(placeholder);
+    // Scroll the page when the finger reaches the edge, so long lists are reachable.
+    const edge = 70;
+    if (ev.clientY < edge) window.scrollBy(0, -14);
+    else if (ev.clientY > window.innerHeight - edge) window.scrollBy(0, 14);
+  }
+
+  function endGoalDrag(commit) {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    pressStart = null;
+    if (!goalDrag) return;
+    const { row, placeholder, path, from, dropIndex } = goalDrag;
+    goalDrag = null;
+    document.body.classList.remove('dragging-goal');
+    row.classList.remove('goal-ghost');
+    row.style.width = '';
+    row.style.left = '';
+    row.style.top = '';
+    if (placeholder.parentNode) placeholder.parentNode.removeChild(placeholder);
+    if (!commit || dropIndex === from) { route(); return; }
+    moveInList(path, from, dropIndex);
+  }
+
+  els.view.addEventListener('pointerdown', (e) => {
     const grip = e.target.closest ? e.target.closest('.grip') : null;
     const row = grip ? grip.closest('.goal') : null;
-    if (!row) return;
-    dragGoal = { path: row.getAttribute('data-goal-list'), index: Number(row.getAttribute('data-goal-index')) };
-    row.classList.add('dragging');
-    if (e.dataTransfer) {
-      e.dataTransfer.effectAllowed = 'move';
-      try { e.dataTransfer.setData('text/plain', 'goal'); } catch (err) { /* older browsers */ }
+    if (!row || goalDrag) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    pressStart = { x: e.clientX, y: e.clientY, row, touch: e.pointerType !== 'mouse' };
+    if (!pressStart.touch) {
+      beginGoalDrag(row, e);
+      return;
     }
+    // A finger has to stay still for a moment, so a swipe is still a scroll.
+    holdTimer = setTimeout(() => {
+      if (!pressStart) return;
+      beginGoalDrag(pressStart.row, { clientY: pressStart.y });
+    }, 150);
   });
-  els.view.addEventListener('dragover', (e) => {
-    if (!dragGoal) return;
-    const row = e.target.closest ? e.target.closest('.goal') : null;
-    if (!row || row.getAttribute('data-goal-list') !== dragGoal.path) return;
+
+  window.addEventListener('pointermove', (e) => {
+    if (!goalDrag) {
+      if (pressStart && pressStart.touch) {
+        if (Math.abs(e.clientY - pressStart.y) > 8 || Math.abs(e.clientX - pressStart.x) > 8) {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+          pressStart = null;
+        }
+      }
+      return;
+    }
     e.preventDefault();
-    row.classList.add('drop-here');
-  });
-  els.view.addEventListener('dragleave', (e) => {
-    const row = e.target.closest ? e.target.closest('.goal') : null;
-    if (row) row.classList.remove('drop-here');
-  });
-  els.view.addEventListener('drop', (e) => {
-    const row = e.target.closest ? e.target.closest('.goal') : null;
-    if (!dragGoal || !row) return;
-    const path = row.getAttribute('data-goal-list');
-    const to = Number(row.getAttribute('data-goal-index'));
-    const fromPath = dragGoal.path;
-    const from = dragGoal.index;
-    dragGoal = null;
-    e.preventDefault();
-    els.view.querySelectorAll('.goal').forEach((el) => el.classList.remove('drop-here', 'dragging'));
-    if (path !== fromPath) return;
-    moveInList(path, from, to);
-  });
-  els.view.addEventListener('dragend', () => {
-    dragGoal = null;
-    els.view.querySelectorAll('.goal').forEach((el) => el.classList.remove('drop-here', 'dragging'));
-  });
+    moveGoalDrag(e);
+  }, { passive: false });
+
+  window.addEventListener('pointerup', () => endGoalDrag(true));
+  window.addEventListener('pointercancel', () => endGoalDrag(false));
+
   // Enter adds a goal; Shift+Enter is a new line inside the same one.
   els.view.addEventListener('keydown', (e) => {
     const el = e.target;

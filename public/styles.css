@@ -1421,3 +1421,23 @@ textarea.grow:focus { outline: none; }
 .three-row .del { margin-top: 3px; }
 .goal .del, .goal .mv-row { margin-top: 2px; }
 textarea.lined { resize: none; }
+
+/* ---- picking a goal up and dropping it anywhere ------------------------ */
+.goal .grip { touch-action: none; }
+.goal-ghost {
+  position: fixed;
+  z-index: 80;
+  margin: 0;
+  background: var(--card);
+  border-radius: 10px;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+}
+.goal-placeholder {
+  border: 1px dashed var(--accent);
+  background: var(--accent-wash);
+  border-radius: 10px;
+  margin: 2px 0;
+}
+body.dragging-goal { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+body.dragging-goal .goal .grip { cursor: grabbing; }
