@@ -714,6 +714,16 @@ function keyFor(view, cursor) {
   return '';
 }
 
+// Keep the tab row pinned to its start whenever every tab already fits, so a
+// click never leaves the first label clipped by a pixel or two.
+function settleTabs() {
+  requestAnimationFrame(() => {
+    const bar = els.tabs;
+    if (!bar) return;
+    if (bar.scrollWidth <= bar.clientWidth + 1) bar.scrollLeft = 0;
+  });
+}
+
 function nav(view, key) {
   const target = `#/${view}${key ? `/${key}` : ''}`;
   if (location.hash === target) route();
@@ -742,6 +752,7 @@ function route() {
   });
   if (state.keepTabScroll) state.keepTabScroll = false;
   else els.tabs.scrollLeft = 0;
+  settleTabs();
   els.brandYear.textContent = state.cursor.getFullYear();
 
   if (view === 'year') renderYear();
@@ -1585,6 +1596,7 @@ function bindShell() {
     if (!link) return;
     e.preventDefault();
     state.keepTabScroll = true;
+    settleTabs();
     const tab = link.dataset.tab;
     let key = keyFor(tab, state.cursor);
     if (tab === 'week' && recall('week')) key = recall('week');
