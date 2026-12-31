@@ -1416,3 +1416,21 @@ textarea.lined { resize: none; }
 body.dragging-goal { user-select: none; -webkit-user-select: none; cursor: grabbing; }
 body.dragging-goal .goal { cursor: grabbing; }
 .goal textarea.grow { cursor: text; }
+
+/* ---- every tab reachable on a phone, no sideways scrolling ------------- */
+/* Nine tabs plus Year do not fit one line on a phone, so the strip wraps to
+   two rows instead of hiding the last ones off the right edge.              */
+@media (max-width: 720px) {
+  .tabs {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 3px 4px;
+    justify-content: flex-start;
+    padding-bottom: 2px;
+  }
+  .tabs a {
+    padding: 6px 8px;
+    font-size: 12px;
+    line-height: 1.2;
+  }
+}
