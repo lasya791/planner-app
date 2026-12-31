@@ -704,7 +704,7 @@ async function signOut() {
 
 /* -------------------------------- routing -------------------------------- */
 
-const VIEWS = ['year', 'month', 'week', 'day', 'journal', 'habits', 'notes', 'templates'];
+const VIEWS = ['year', 'month', 'week', 'day', 'journal', 'habits', 'notes', 'templates', 'progress'];
 
 function keyFor(view, cursor) {
   if (view === 'year') return String(cursor.getFullYear());
@@ -748,6 +748,7 @@ function route() {
   else if (view === 'journal') renderJournal();
   else if (view === 'habits') renderHabits();
   else if (view === 'templates') renderTemplates();
+  else if (view === 'progress') renderProgress();
   else renderNotes();
 
   window.scrollTo({ top: 0 });
@@ -1066,6 +1067,242 @@ function renderHabits() {
         </table></div>`
     : '<p class="empty-hint">Add your first habit above. Every day gets a box to tick.</p>'}
     </section>`;
+}
+
+
+/* -------------------------------- progress -------------------------------- */
+
+const MOOD_SCORE = { low: 1, flat: 2, okay: 3, good: 4, great: 5 };
+const MOOD_WORD = ['', 'Low', 'Flat', 'Okay', 'Good', 'Great'];
+
+function lastDays(n) {
+  const out = [];
+  const today = new Date();
+  for (let i = n - 1; i >= 0; i -= 1) out.push(addDays(today, -i));
+  return out;
+}
+
+function dayEntry(date) {
+  return state.doc.days[dkey(date)] || {};
+}
+
+function moodOf(date) {
+  const day = dayEntry(date);
+  const mood = day.journal && day.journal.mood;
+  return MOOD_SCORE[mood] || null;
+}
+
+function wroteOn(date) {
+  const day = dayEntry(date);
+  return Boolean(day.journal && (day.journal.text || '').trim());
+}
+
+function tasksDoneOn(date) {
+  const day = dayEntry(date);
+  if (!Array.isArray(day.top)) return 0;
+  return day.top.filter((t) => t && t.done && (t.text || '').trim()).length;
+}
+
+function tasksOpenOn(date) {
+  const day = dayEntry(date);
+  if (!Array.isArray(day.top)) return 0;
+  return day.top.filter((t) => t && !t.done && (t.text || '').trim()).length;
+}
+
+function habitChecked(habit, date) {
+  return Boolean(habit.checks && habit.checks[dkey(date)]);
+}
+
+function habitStreakNow(habit) {
+  let count = 0;
+  let cursor = new Date();
+  for (;;) {
+    if (!habitChecked(habit, cursor)) break;
+    count += 1;
+    cursor = addDays(cursor, -1);
+    if (count > 3000) break;
+  }
+  return count;
+}
+
+function journalStreakNow() {
+  let count = 0;
+  let cursor = new Date();
+  for (;;) {
+    if (!wroteOn(cursor)) break;
+    count += 1;
+    cursor = addDays(cursor, -1);
+    if (count > 3000) break;
+  }
+  return count;
+}
+
+function sparkline(values, width, height, min, max, colour) {
+  const usable = values.filter((v) => v !== null && v !== undefined);
+  if (!usable.length) return '';
+  const span = Math.max(1, values.length - 1);
+  const points = [];
+  values.forEach((v, i) => {
+    if (v === null || v === undefined) return;
+    const x = (i / span) * width;
+    const y = height - ((v - min) / (max - min || 1)) * height;
+    points.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  });
+  const line = `M${points.join(' L')}`;
+  const dots = points.length <= 45
+    ? points.map((p) => {
+      const [x, y] = p.split(',');
+      return `<circle cx="${x}" cy="${y}" r="2.4" fill="${colour}" />`;
+    }).join('')
+    : '';
+  return `<path d="${line}" fill="none" stroke="${colour}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />${dots}`;
+}
+
+function barChart(values, width, height, colour, labels) {
+  const max = Math.max(1, ...values);
+  const gap = 3;
+  const barW = Math.max(3, (width - gap * (values.length - 1)) / values.length);
+  const bars = values.map((v, i) => {
+    const h = v === 0 ? 0 : Math.max(2, (v / max) * height);
+    const x = i * (barW + gap);
+    return `<rect x="${x.toFixed(1)}" y="${(height - h).toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${colour}" opacity="${v ? 1 : 0.25}" />`;
+  }).join('');
+  const marks = labels
+    ? labels.map((l, i) => `<text x="${(i * (barW + gap) + barW / 2).toFixed(1)}" y="${height + 12}" font-size="8" text-anchor="middle" fill="currentColor" opacity="0.55">${esc(l)}</text>`).join('')
+    : '';
+  return `${bars}${marks}`;
+}
+
+function sectionCard(title, body, note) {
+  return `<section class="card progress-card">
+    <div class="progress-head">
+      <h3 class="card-title">${esc(title)}</h3>
+      ${note ? `<span class="progress-note">${esc(note)}</span>` : ''}
+    </div>
+    ${body}
+  </section>`;
+}
+
+function emptyChart(message) {
+  return `<div class="progress-empty">
+    <svg viewBox="0 0 320 90" class="chart" aria-hidden="true">
+      <line x1="0" y1="89" x2="320" y2="89" stroke="currentColor" stroke-opacity="0.18" stroke-dasharray="3 4" />
+    </svg>
+    <p>${esc(message)}</p>
+  </div>`;
+}
+
+function renderProgress() {
+  const days30 = lastDays(30);
+  const moods = days30.map(moodOf);
+  const recorded = moods.filter((m) => m !== null).length;
+  const average = recorded ? (moods.reduce((a, b) => a + (b || 0), 0) / recorded) : 0;
+  const counts = [0, 0, 0, 0, 0, 0];
+  moods.forEach((m) => { if (m) counts[m] += 1; });
+  const mostOften = counts.indexOf(Math.max(...counts.slice(1)));
+
+  const moodBody = recorded
+    ? `<svg viewBox="0 0 320 110" class="chart" role="img" aria-label="Mood over the last 30 days">
+        ${[1, 2, 3, 4, 5].map((v) => `<line x1="0" y1="${(110 - ((v - 1) / 4) * 96).toFixed(1)}" x2="320" y2="${(110 - ((v - 1) / 4) * 96).toFixed(1)}" stroke="currentColor" stroke-opacity="0.12" />`).join('')}
+        ${sparkline(moods.map((m) => (m === null ? null : 1 + ((m - 1) / 4) * 96)), 320, 96, 0, 96, 'var(--accent)')}
+        <line x1="0" y1="110" x2="320" y2="110" stroke="currentColor" stroke-opacity="0.2" />
+      </svg>
+      <div class="progress-scale"><span>Low</span><span>Great</span></div>`
+    : emptyChart('No mood recorded yet. Pick a mood on a day page and this fills in.');
+
+  const habitList = state.doc.habits || [];
+  const habitWeeks = 8;
+  const habitBody = habitList.length
+    ? habitList.map((h) => {
+      const weeks = [];
+      const thisWeekStart = startOfWeek(new Date());
+      for (let w = habitWeeks - 1; w >= 0; w -= 1) {
+        const start = addDays(thisWeekStart, -7 * w);
+        let done = 0;
+        for (let i = 0; i < 7; i += 1) if (habitChecked(h, addDays(start, i))) done += 1;
+        weeks.push(done);
+      }
+      const streak = habitStreakNow(h);
+      return `<div class="habit-progress">
+        <div class="habit-progress-head">
+          <span class="habit-name">${esc(h.name)}</span>
+          <span class="habit-streak">${streak ? `${streak} day${streak === 1 ? '' : 's'} in a row` : 'not yet started'}</span>
+        </div>
+        <svg viewBox="0 0 320 44" class="chart" role="img" aria-label="${esc(h.name)} over the last 8 weeks">
+          ${barChart(weeks, 320, 32, 'var(--sage)')}
+        </svg>
+      </div>`;
+    }).join('')
+    : emptyChart('No habits yet. Add one on the Habits tab and the streaks appear here.');
+
+  const weekBars = [];
+  const weekLabels = [];
+  const thisWeekStart = startOfWeek(new Date());
+  for (let w = 7; w >= 0; w -= 1) {
+    const start = addDays(thisWeekStart, -7 * w);
+    let done = 0;
+    for (let i = 0; i < 7; i += 1) done += tasksDoneOn(addDays(start, i));
+    weekBars.push(done);
+    weekLabels.push(w === 0 ? 'now' : `${-w}w`);
+  }
+  const monthBars = [];
+  for (let m = 0; m < 12; m += 1) {
+    let done = 0;
+    const total = daysInMonth(state.cursor.getFullYear(), m);
+    for (let d = 1; d <= total; d += 1) done += tasksDoneOn(new Date(state.cursor.getFullYear(), m, d));
+    monthBars.push(done);
+  }
+  const tasksTotal = weekBars.reduce((a, b) => a + b, 0);
+  const tasksBody = tasksTotal
+    ? `<div class="progress-block">
+        <p class="progress-line">${tasksTotal} finished in the last 8 weeks</p>
+        <svg viewBox="0 0 320 60" class="chart" role="img" aria-label="Tasks finished per week">
+          ${barChart(weekBars, 320, 40, 'var(--accent)', weekLabels)}
+        </svg>
+      </div>
+      <div class="progress-block">
+        <p class="progress-line">Across ${state.cursor.getFullYear()}</p>
+        <svg viewBox="0 0 320 60" class="chart" role="img" aria-label="Tasks finished per month">
+          ${barChart(monthBars, 320, 40, 'var(--sage)', ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'])}
+        </svg>
+      </div>`
+    : emptyChart('Nothing ticked off yet. The three-things checklist on a day page feeds this.');
+
+  const year = state.cursor.getFullYear();
+  const yearStart = startOfWeek(new Date(year, 0, 1));
+  const cells = [];
+  let cursor = new Date(yearStart);
+  while (cursor.getFullYear() <= year && cells.length < 371) {
+    const inYear = cursor.getFullYear() === year;
+    cells.push(`<rect x="${(cells.length % 53) * 6}" y="${Math.floor(cells.length / 53) * 6}" width="4.6" height="4.6" rx="1" fill="${inYear && wroteOn(cursor) ? 'var(--accent)' : 'currentColor'}" opacity="${inYear && wroteOn(cursor) ? 1 : 0.12}" />`);
+    cursor = addDays(cursor, 1);
+    if (cursor.getFullYear() > year && (cursor.getDay() + 6) % 7 === 0) break;
+  }
+  const writtenDays = cells.length ? Object.keys(state.doc.days).filter((k) => {
+    const day = state.doc.days[k];
+    return k.startsWith(String(year)) && day && day.journal && (day.journal.text || '').trim();
+  }).length : 0;
+  const jStreak = journalStreakNow();
+  const journalBody = writtenDays
+    ? `<div class="progress-block">
+        <p class="progress-line">${writtenDays} day${writtenDays === 1 ? '' : 's'} written this year${jStreak ? ` · ${jStreak} in a row` : ''}</p>
+        <svg viewBox="0 0 320 44" class="chart journal-heat" role="img" aria-label="Days written this year">${cells.join('')}</svg>
+      </div>`
+    : emptyChart('No entries yet. Write on a day page and the year fills in.');
+
+  els.view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>Progress</h2>
+        <p class="page-sub">${esc(String(year))} · what the days add up to</p>
+      </div>
+    </div>
+    <div class="progress-grid">
+      ${sectionCard('Mood', moodBody, recorded ? `${recorded} day${recorded === 1 ? '' : 's'} recorded · most often ${MOOD_WORD[mostOften]}` : '')}
+      ${sectionCard('Journal', journalBody, '')}
+      ${sectionCard('Tasks finished', tasksBody, '')}
+      ${sectionCard('Habits', habitBody, habitList.length ? `${habitList.length} tracked` : '')}
+    </div>`;
 }
 
 function renderNotes() {
