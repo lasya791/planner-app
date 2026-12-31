@@ -116,6 +116,25 @@ function tooManyAttempts(ip) {
   }
   return row.count >= 12;
 }
+const signups = new Map();
+function tooManySignups(ip) {
+  const row = signups.get(ip);
+  if (!row) return false;
+  if (Date.now() - row.first > 60 * 60 * 1000) {
+    signups.delete(ip);
+    return false;
+  }
+  return row.count >= 5;
+}
+function noteSignup(ip) {
+  const row = signups.get(ip);
+  if (!row || Date.now() - row.first > 60 * 60 * 1000) {
+    signups.set(ip, { first: Date.now(), count: 1 });
+    return;
+  }
+  row.count += 1;
+}
+
 function noteAttempt(ip) {
   const row = attempts.get(ip);
   if (!row || Date.now() - row.first > 15 * 60 * 1000) {
@@ -190,6 +209,8 @@ app.post('/api/signup', async (req, res) => {
 
     const ip = req.ip || 'unknown';
     if (tooManyAttempts(ip)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes and try again.' });
+    if (tooManySignups(ip)) return res.status(429).json({ error: 'Too many accounts from this connection. Try again later.' });
+    noteSignup(ip);
 
     const existing = await readUsers();
     if (existing.users.some((u) => u.email === email)) {
@@ -294,7 +315,7 @@ app.get('*', (req, res) => {
 
 async function purgeTestUsers() {
   if (process.env.PURGE_TEST_USERS !== '1') return;
-  const doomed = ['smoke@test.com', 'pgtest@example.com'];
+  const doomed = ['smoke@test.com', 'pgtest@example.com', 'stranger@example.com', 'stranger2@example.com'];
   try {
     await store.updateJSON(USERS_PATH, (draft) => {
       if (!draft || !Array.isArray(draft.users)) return { users: [] };
