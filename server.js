@@ -161,6 +161,17 @@ function docPath(userId) {
   return `docs/${userId}.json`;
 }
 
+// Encrypted accounts keep two extra records and never a readable document:
+//   keys/<id>.json   the keyring: salt plus the data key wrapped twice
+//   sealed/<id>.json the planner, AES-256-GCM, opaque to this server
+function keyPath(userId) {
+  return `keys/${userId}.json`;
+}
+
+function sealedPath(userId) {
+  return `sealed/${userId}.json`;
+}
+
 async function readUsers() {
   const data = await store.getJSON(USERS_PATH);
   if (!data || !Array.isArray(data.users)) return { users: [] };
@@ -277,8 +288,100 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+function isKeyring(k) {
+  return !!k && typeof k === 'object'
+    && k.v === 1
+    && k.kdf && typeof k.kdf.salt === 'string' && Number(k.kdf.iterations) > 0
+    && k.wrappedByPass && typeof k.wrappedByPass.iv === 'string' && typeof k.wrappedByPass.ct === 'string'
+    && k.wrappedByRecovery && typeof k.wrappedByRecovery.iv === 'string' && typeof k.wrappedByRecovery.ct === 'string';
+}
+
+function isSealed(b) {
+  return !!b && typeof b === 'object'
+    && typeof b.iv === 'string' && typeof b.ct === 'string'
+    && b.iv.length >= 12 && b.ct.length >= 16;
+}
+
+async function accountState(userId) {
+  const keyring = await store.getJSON(keyPath(userId));
+  const sealed = await store.getJSON(sealedPath(userId));
+  const plain = await store.getJSON(docPath(userId));
+  return { keyring, sealed, plain };
+}
+
+app.get('/api/key', requireUser, async (req, res) => {
+  try {
+    const keyring = await store.getJSON(keyPath(req.userId));
+    return res.json({ keyring: keyring || null });
+  } catch (err) {
+    console.error('read key failed', err && err.message);
+    return res.status(503).json({ error: 'Could not reach your key just now.' });
+  }
+});
+
+app.put('/api/key', requireUser, async (req, res) => {
+  try {
+    const keyring = req.body && req.body.keyring;
+    const replace = !!(req.body && req.body.replace);
+    if (!isKeyring(keyring)) return res.status(400).json({ error: 'bad keyring' });
+    const existing = await store.getJSON(keyPath(req.userId));
+    if (existing && !replace) return res.status(409).json({ error: 'This account already has a key.' });
+    await store.putJSON(keyPath(req.userId), keyring);
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('write key failed', err && err.message);
+    return res.status(503).json({ error: 'Could not save your key just now.' });
+  }
+});
+
+app.get('/api/sealed', requireUser, async (req, res) => {
+  try {
+    const { keyring, sealed, plain } = await accountState(req.userId);
+    return res.json({ keyring: keyring || null, sealed: sealed || null, legacyPlaintext: !!plain });
+  } catch (err) {
+    console.error('read sealed failed', err && err.message);
+    return res.status(503).json({ error: 'Could not load your planner. Retrying soon.' });
+  }
+});
+
+app.put('/api/sealed', requireUser, async (req, res) => {
+  try {
+    const sealed = req.body && req.body.sealed;
+    if (!isSealed(sealed)) return res.status(400).json({ error: 'bad sealed document' });
+    const size = Buffer.byteLength(JSON.stringify(sealed), 'utf8');
+    if (size > 4 * 1024 * 1024) return res.status(413).json({ error: 'That entry is too large to save.' });
+    const keyring = await store.getJSON(keyPath(req.userId));
+    if (!keyring) return res.status(409).json({ error: 'Set a passphrase before saving.' });
+    const record = { v: 1, alg: 'AES-256-GCM', iv: sealed.iv, ct: sealed.ct, updatedAt: Date.now() };
+    await store.putJSON(sealedPath(req.userId), record);
+    return res.json({ savedAt: record.updatedAt });
+  } catch (err) {
+    console.error('write sealed failed', err && err.message);
+    return res.status(503).json({ error: 'Could not save just now. Retrying soon.' });
+  }
+});
+
+// Retires the readable copy once the sealed copy is safely stored. Refuses
+// unless a keyring and a sealed document both exist, so a client bug can never
+// delete the only copy of anything.
+app.delete('/api/plaintext', requireUser, async (req, res) => {
+  try {
+    const { keyring, sealed } = await accountState(req.userId);
+    if (!keyring || !sealed) return res.status(409).json({ error: 'Nothing to retire yet.' });
+    await store.deleteJSON(docPath(req.userId));
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('delete plaintext failed', err && err.message);
+    return res.status(503).json({ error: 'Could not finish that just now.' });
+  }
+});
+
+// Readable documents are served only to accounts that have not turned
+// encryption on. Once a keyring exists this path is closed for good.
 app.get('/api/doc', requireUser, async (req, res) => {
   try {
+    const keyring = await store.getJSON(keyPath(req.userId));
+    if (keyring) return res.status(409).json({ error: 'This account is encrypted.', encrypted: true });
     let doc = await store.getJSON(docPath(req.userId));
     if (!doc) {
       doc = emptyDoc();
@@ -293,6 +396,8 @@ app.get('/api/doc', requireUser, async (req, res) => {
 
 app.put('/api/doc', requireUser, async (req, res) => {
   try {
+    const keyring = await store.getJSON(keyPath(req.userId));
+    if (keyring) return res.status(409).json({ error: 'This account is encrypted.', encrypted: true });
     const doc = req.body && req.body.doc;
     if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
       return res.status(400).json({ error: 'bad document' });
