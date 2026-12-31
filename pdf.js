@@ -80,12 +80,12 @@ async function buildPlannerPdf(doc, options = {}) {
   function header(page, title, subtitle, right) {
     page.drawText(title, { x: MARGIN, y: PAGE_H - MARGIN - 24, size: 24, font: serif, color: INK });
     if (subtitle) {
-      page.drawText(subtitle, { x: MARGIN, y: PAGE_H - MARGIN - 42, size: 9, font: sans, color: MUTED });
+      page.drawText(subtitle, { x: MARGIN, y: PAGE_H - MARGIN - 44, size: 9, font: sans, color: MUTED });
     }
     if (right) {
       page.drawText(right, { x: PAGE_W - MARGIN - sans.widthOfTextAtSize(right, 9), y: PAGE_H - MARGIN - 24, size: 9, font: sans, color: MUTED });
     }
-    page.drawLine({ start: { x: MARGIN, y: PAGE_H - MARGIN - 54 }, end: { x: PAGE_W - MARGIN, y: PAGE_H - MARGIN - 54 }, thickness: 0.7, color: LINE });
+    page.drawLine({ start: { x: MARGIN, y: PAGE_H - MARGIN - 62 }, end: { x: PAGE_W - MARGIN, y: PAGE_H - MARGIN - 62 }, thickness: 0.7, color: LINE });
   }
 
   function linkButton(page, rect, label, target, opts = {}) {
@@ -195,7 +195,7 @@ async function buildPlannerPdf(doc, options = {}) {
     const monthData = (doc.months && doc.months[key]) || {};
     header(page, `${MONTHS[m]} ${year}`, `Month ${m + 1} of 12`, `${daysInMonth(year, m)} days`);
 
-    let y = PAGE_H - 96;
+    let y = PAGE_H - 128;
     if ((monthData.focus || '').trim()) {
       page.drawText('FOCUS', { x: MARGIN, y, size: 8.5, font: sansBold, color: ACCENT });
       y = bodyText(page, monthData.focus, MARGIN, y - 14, 230, { maxLines: 3 });
@@ -216,12 +216,12 @@ async function buildPlannerPdf(doc, options = {}) {
 
     // day grid
     const gridX = 300;
-    const gridY = PAGE_H - 96;
+    const gridY = PAGE_H - 126;
     const cw = 34;
     const ch = 30;
     const firstDow = (new Date(year, m, 1).getDay() + 6) % 7;
     for (let i = 0; i < 7; i += 1) {
-      page.drawText(['M', 'T', 'W', 'T', 'F', 'S', 'S'][i], { x: gridX + i * cw + 12, y: gridY, size: 7.5, font: sans, color: MUTED });
+      page.drawText(['M', 'T', 'W', 'T', 'F', 'S', 'S'][i], { x: gridX + i * cw + (cw - 4) / 2 - 2.5, y: gridY, size: 7.5, font: sans, color: MUTED });
     }
     for (let day = 1; day <= daysInMonth(year, m); day += 1) {
       const idx = firstDow + day - 1;
@@ -232,9 +232,9 @@ async function buildPlannerPdf(doc, options = {}) {
     }
 
     // week links
-    let wy = gridY - 14 - 6 * ch - 26;
+    let wy = gridY - 14 - 6 * ch - 34;
     page.drawText('WEEKS', { x: gridX, y: wy, size: 8.5, font: sansBold, color: ACCENT });
-    wy -= 18;
+    wy -= 30;
     const monthWeeks = Array.from(weeks.values()).filter((w) => {
       const end = addDays(w.start, 6);
       return w.start.getMonth() === m || end.getMonth() === m;
@@ -301,9 +301,10 @@ async function buildPlannerPdf(doc, options = {}) {
     const journal = entry.journal || {};
     header(page, `${DOW[(date.getDay() + 6) % 7]}, ${dd} ${MONTHS[mm - 1]}`, `Day ${dayOfYear(date)} of ${total} · Week ${isoWeek(date)}`, String(yy));
 
-    const addField = (name, value, x, y, w, h, size = 9) => {
+    const addField = (name, value, x, y, w, h, multiline = true) => {
       const field = form.createTextField(name);
       field.setText(String(value || ''));
+      if (multiline) field.enableMultiline();
       field.addToPage(page, {
         x, y, width: w, height: h,
         borderWidth: 0.6,
@@ -311,16 +312,17 @@ async function buildPlannerPdf(doc, options = {}) {
         backgroundColor: rgb(1, 1, 1),
         textColor: INK,
       });
+      try { field.setFontSize(9); } catch (err) { /* keep default size */ }
       return field;
     };
 
-    let y = PAGE_H - 96;
+    let y = PAGE_H - 128;
     page.drawText('THREE THINGS', { x: MARGIN, y, size: 8.5, font: sansBold, color: ACCENT });
     y -= 8;
     const topText = Array.isArray(entry.top)
       ? entry.top.filter((t) => t && (t.text || '').trim()).map((t) => `${t.done ? '[x]' : '[ ]'} ${t.text}`).join('\n')
       : '';
-    addField(`three_${k}`, topText, MARGIN, y - 52, PAGE_W - MARGIN * 2, 52);
+    addField(`three_${k}`, topText, MARGIN, y - 56, PAGE_W - MARGIN * 2, 52);
 
     y -= 78;
     page.drawText('JOURNAL', { x: MARGIN, y, size: 8.5, font: sansBold, color: ACCENT });
@@ -334,7 +336,7 @@ async function buildPlannerPdf(doc, options = {}) {
 
     y -= 130;
     page.drawText('ONE GOOD THING', { x: MARGIN, y, size: 8.5, font: sansBold, color: ACCENT });
-    addField(`good_${k}`, (entry.gratitude || '').trim(), MARGIN, y - 34, PAGE_W - MARGIN * 2, 28);
+    addField(`good_${k}`, (entry.gratitude || '').trim(), MARGIN, y - 34, PAGE_W - MARGIN * 2, 28, false);
 
     if ((entry.evening || '').trim()) {
       page.drawText('Evening', { x: MARGIN, y: y - 58, size: 8.5, font: sansBold, color: ACCENT });
