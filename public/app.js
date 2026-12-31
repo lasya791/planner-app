@@ -1359,10 +1359,13 @@ function renderHabits() {
     return;
   }
 
+  // On a phone the columns are narrow, so only every fifth day keeps its
+  // number; the rest are there as a count of cells she can still tap.
   const headCells = Array.from({ length: total }, (_, i) => {
     const day = i + 1;
     const dow = new Date(y, m, day).getDay();
-    return `<th class="${dow === 0 || dow === 6 ? 'weekend' : ''}">${day}</th>`;
+    const quiet = day % 5 === 0 || day === 1 ? '' : ' quiet';
+    return `<th class="${dow === 0 || dow === 6 ? 'weekend' : ''}${quiet}">${day}</th>`;
   }).join('');
 
   const body = habitList.length

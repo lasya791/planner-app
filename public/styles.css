@@ -1545,3 +1545,9 @@ textarea.is-scrollable.is-scrolled {
   .habit-table td.name .del { font-size: 11px; margin-left: 1px; padding: 0; }
   .table-wrap { overflow-x: visible; }
 }
+@media (max-width: 720px) {
+  .habit-table th.quiet { color: transparent; }
+  .habit-table th { font-size: 8.5px; }
+  .habit-table td { height: 20px; }
+  .habit-table td .cell.dot { height: 18px; }
+}
