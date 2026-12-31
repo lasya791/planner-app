@@ -1342,13 +1342,13 @@ function habitRowsHTML(habitList, y, m, key, total) {
       const on = Boolean(h.checks && h.checks[k]);
       if (on) done += 1;
       const dow = new Date(y, m, i + 1).getDay();
-      return `<td class="${dow === 0 || dow === 6 ? 'weekend' : ''}"><button class="cell dot ${on ? 'on' : ''}" style="--dot:${habitColor(hi)}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button></td>`;
+      return `<button class="cell dot ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" style="--dot:${habitColor(hi)}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button>`;
     }).join('');
-    return `<tr data-habit-row="${h.id}">
-      <td class="name"><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></td>
-      ${cells}
-      <td class="count" data-count="${h.id}">${done}</td>
-    </tr>`;
+    return `<div class="hg-row" data-habit-row="${h.id}">
+      <div class="hg-name"><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></div>
+      <div class="hg-days">${cells}</div>
+      <div class="hg-total" data-count="${h.id}">${done}</div>
+    </div>`;
   }).join('');
 }
 
@@ -1385,7 +1385,7 @@ function renderHabits() {
     const day = i + 1;
     const dow = new Date(y, m, day).getDay();
     const quiet = day % 5 === 0 || day === 1 ? '' : ' quiet';
-    return `<th class="${dow === 0 || dow === 6 ? 'weekend' : ''}${quiet}">${day}</th>`;
+    return `<span class="hg-day ${dow === 0 || dow === 6 ? 'weekend' : ''}${quiet}">${day}</span>`;
   }).join('');
 
   const body = habitRowsHTML(habitList, y, m, key, total);
@@ -1397,10 +1397,10 @@ function renderHabits() {
         <button data-add="habits">Add</button>
       </div>
       ${habitList.length
-    ? `<div class="table-wrap"><table class="habit-table">
-          <thead><tr><th class="name"></th>${headCells}<th class="count"></th></tr></thead>
-          <tbody>${body}</tbody>
-        </table></div>`
+    ? `<div class="habit-grid">
+          <div class="hg-row hg-head"><div class="hg-name"></div><div class="hg-days">${headCells}</div><div class="hg-total"></div></div>
+          ${body}
+        </div>`
     : '<p class="empty-hint">Add your first habit above. Every day of the month gets a box to tick.</p>'}
     </section>`;
 }
@@ -2321,7 +2321,7 @@ function bindShell() {
     if (target.closest('button, select')) return null;
     const goal = target.closest('.goal');
     if (goal) return goal;
-    const row = target.closest('.habit-table tbody tr');
+    const row = target.closest('.hg-row[data-habit-row]');
     if (row) return row;
     return null;
   }
@@ -2340,7 +2340,7 @@ function bindShell() {
   // never disagree about which habit is where.
   function beginHabitDrag(row, y) {
     const tbody = row.parentNode;
-    const rows = [...tbody.rows];
+    const rows = [...tbody.querySelectorAll('.hg-row[data-habit-row]')];
     document.body.classList.add('dragging-goal');
     row.classList.add('habit-dragging');
     goalDrag = { kind: 'habit', row, tbody, from: rows.indexOf(row), dropIndex: rows.indexOf(row) };
@@ -2348,7 +2348,7 @@ function bindShell() {
 
   function moveHabitDrag(clientY) {
     const { row, tbody } = goalDrag;
-    const others = [...tbody.rows].filter((r) => r !== row);
+    const others = [...tbody.querySelectorAll('.hg-row[data-habit-row]')].filter((r) => r !== row);
     let before = null;
     for (const r of others) {
       const b = r.getBoundingClientRect();
@@ -2356,7 +2356,7 @@ function bindShell() {
     }
     if (before) { if (row.nextSibling !== before) tbody.insertBefore(row, before); }
     else if (tbody.lastElementChild !== row) tbody.appendChild(row);
-    goalDrag.dropIndex = [...tbody.rows].indexOf(row);
+    goalDrag.dropIndex = [...tbody.querySelectorAll('.hg-row[data-habit-row]')].indexOf(row);
     const edge = 70;
     if (clientY < edge) window.scrollBy(0, -14);
     else if (clientY > window.innerHeight - edge) window.scrollBy(0, 14);
@@ -2369,7 +2369,7 @@ function bindShell() {
     row.classList.remove('habit-dragging');
     const list = habits();
     if (!commit || dropIndex === from) {
-      const others = [...tbody.rows].filter((r) => r !== row);
+      const others = [...tbody.querySelectorAll('.hg-row[data-habit-row]')].filter((r) => r !== row);
       tbody.insertBefore(row, others[from] || null);
       return;
     }
