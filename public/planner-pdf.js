@@ -162,9 +162,9 @@ async function buildPlannerPdf(doc, options = {}) {
 
   const yearPage = pages.year;
   header(yearPage, String(year), 'The whole year on one page', `${total} days`);
-  yearPage.drawText('GOALS FOR THE YEAR', { x: MARGIN, y: PAGE_H - 128, size: 9, font: sansBold, color: ACCENT });
+  yearPage.drawText('GOALS FOR THE YEAR', { x: MARGIN, y: PAGE_H - 160, size: 9, font: sansBold, color: ACCENT });
   const goals = Array.isArray(doc.yearGoals) ? doc.yearGoals.filter((g) => g && (g.text || '').trim()) : [];
-  let gy = PAGE_H - 148;
+  let gy = PAGE_H - 182;
   if (goals.length) {
     goals.slice(0, 18).forEach((g) => {
       yearPage.drawText(`${g.done ? 'x' : '-'}  ${g.text}`.slice(0, 46), { x: MARGIN, y: gy, size: 9.5, font: sans, color: g.done ? MUTED : SOFT });
@@ -181,7 +181,7 @@ async function buildPlannerPdf(doc, options = {}) {
   let row = 0;
   for (let m = 0; m < 12; m += 1) {
     const x = gx + col * (cellW + 8);
-    const y = PAGE_H - 130 - row * (cellH + 8);
+    const y = PAGE_H - 160 - row * (cellH + 8);
     linkButton(yearPage, { x, y, w: cellW, h: cellH }, MONTHS[m], pages.months.get(`${year}-${pad(m + 1)}`));
     col += 1;
     if (col > 2) { col = 0; row += 1; }
