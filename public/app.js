@@ -2331,7 +2331,7 @@ function bindShell() {
     if (active && active.blur && held.row.contains(active)) active.blur();
     const sel = window.getSelection && window.getSelection();
     if (sel && sel.removeAllRanges) sel.removeAllRanges();
-    if (held.row.tagName === 'TR') beginHabitDrag(held.row, held.y);
+    if (held.row.hasAttribute && held.row.hasAttribute('data-habit-row')) beginHabitDrag(held.row, held.y);
     else beginGoalDrag(held.row, { clientY: held.y });
   }
 
