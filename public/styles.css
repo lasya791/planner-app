@@ -1464,20 +1464,42 @@ body.dragging-goal .goal { cursor: grabbing; }
   .year-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* ---- notes and other ruled writing that grows with the text ------------ */
-/* A ruled box that keeps adding lines as she writes: the page scrolls, the
-   box never does, and it always leaves a few empty lines underneath so it
-   still reads as a page she can keep going on.                            */
+/* ---- the writing boxes keep their height and scroll inside ------------- */
+/* Her words: the box scrolls inside itself, the page stays put. The page must
+   not grow taller as she writes, so these have a fixed comfortable height and
+   a quiet scrollbar that still shows there is more below.                  */
 .notes-hint { font-size: 11.5px; color: var(--muted); margin: 0 0 10px; letter-spacing: 0.01em; }
 .notes-page { display: flex; flex-direction: column; }
-textarea.lined.grow {
+
+textarea.notes-area,
+textarea.journal-area,
+textarea.month-notes,
+textarea.block-area {
   resize: none;
-  min-height: calc(10 * var(--lh));
-  padding-bottom: calc(3 * var(--lh));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  overscroll-behavior: contain;
 }
-textarea.lined.small.grow {
-  min-height: calc(4 * var(--lh));
-  padding-bottom: calc(2 * var(--lh));
+textarea.notes-area::-webkit-scrollbar,
+textarea.journal-area::-webkit-scrollbar,
+textarea.month-notes::-webkit-scrollbar,
+textarea.block-area::-webkit-scrollbar { width: 7px; }
+textarea.notes-area::-webkit-scrollbar-thumb,
+textarea.journal-area::-webkit-scrollbar-thumb,
+textarea.month-notes::-webkit-scrollbar-thumb,
+textarea.block-area::-webkit-scrollbar-thumb { background: var(--line); border-radius: 99px; }
+textarea.notes-area::-webkit-scrollbar-track,
+textarea.journal-area::-webkit-scrollbar-track,
+textarea.month-notes::-webkit-scrollbar-track,
+textarea.block-area::-webkit-scrollbar-track { background: transparent; }
+
+textarea.notes-area { height: 62vh; min-height: 300px; }
+textarea.journal-area { height: 300px; }
+textarea.month-notes { height: 170px; }
+textarea.block-area { height: 150px; }
+
+@media (max-width: 720px) {
+  textarea.notes-area { height: 58vh; min-height: 260px; }
+  textarea.journal-area { height: 260px; }
 }
-textarea.notes-area { min-height: calc(14 * var(--lh)); }
-.journal-card textarea.lined.grow { min-height: calc(8 * var(--lh)); padding-bottom: calc(2 * var(--lh)); }
