@@ -307,10 +307,15 @@ app.put('/api/doc', requireUser, async (req, res) => {
 /* --------------------------------- static -------------------------------- */
 
 const publicDir = path.join(__dirname, 'public');
+const BUILD_ID = Date.now().toString(36);
+const indexHtml = require('node:fs')
+  .readFileSync(path.join(publicDir, 'index.html'), 'utf8')
+  .replace(/__V__/g, BUILD_ID);
+
 app.use(express.static(publicDir, { index: false, maxAge: '1h' }));
 app.get('*', (req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
-  res.sendFile(path.join(publicDir, 'index.html'));
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  res.type('html').send(indexHtml);
 });
 
 async function purgeTestUsers() {
