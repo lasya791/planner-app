@@ -1260,12 +1260,12 @@ function renderProgress() {
           ${barChart(weekBars, 320, 40, 'var(--accent)', weekLabels)}
         </svg>
       </div>
-      <div class="progress-block">
+      ${monthBars.some((v) => v > 0) ? `<div class="progress-block">
         <p class="progress-line">Across ${state.cursor.getFullYear()}</p>
         <svg viewBox="0 0 320 60" class="chart" role="img" aria-label="Tasks finished per month">
           ${barChart(monthBars, 320, 40, 'var(--sage)', ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'])}
         </svg>
-      </div>`
+      </div>` : ''}`
     : emptyChart('Nothing ticked off yet. The three-things checklist on a day page feeds this.');
 
   const year = state.cursor.getFullYear();
