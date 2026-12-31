@@ -886,7 +886,7 @@ const VIEWS = ['year', 'month', 'week', 'day', 'journal', 'habits', 'notes', 'te
 
 function keyFor(view, cursor) {
   if (view === 'year') return String(cursor.getFullYear());
-  if (view === 'month' || view === 'habits') return mkey(cursor);
+  if (view === 'month' || view === 'habits' || view === 'progress') return mkey(cursor);
   if (view === 'week' || view === 'day') return dkey(cursor);
   return '';
 }
@@ -972,7 +972,7 @@ function route() {
 
   if (view === 'day' || view === 'week') {
     state.cursor = key ? fromKey(key) : new Date();
-  } else if (view === 'month' || view === 'habits' || view === 'money') {
+  } else if (view === 'month' || view === 'habits' || view === 'money' || view === 'progress') {
     state.cursor = key ? fromKey(`${key}-01`) : new Date();
   } else if (view === 'year') {
     state.cursor = key ? new Date(Number(key), 0, 1) : new Date();
@@ -1731,6 +1731,42 @@ function renderMoney() {
   refreshScrollCues(els.view);
 }
 
+// One line per habit across the month: her completion to date, so a line climbs
+// while she keeps the habit and flattens when she misses a day.
+function habitLineChart(habitList, y, m) {
+  if (!habitList.length) return emptyChart('No habits yet. Add one on the Habits tab and the lines appear here.');
+  const days = daysInMonth(y, m);
+  const key = `${y}-${pad(m + 1)}`;
+  const W = 640, H = 230, L = 34, R = 14, T = 14, B = 26;
+  const series = habitList.map((h, i) => {
+    let done = 0;
+    const pts = [];
+    for (let d = 1; d <= days; d += 1) {
+      if (h.checks && h.checks[`${key}-${pad(d)}`]) done += 1;
+      pts.push({ d, v: Math.round((done / d) * 100) });
+    }
+    return { name: h.name, color: habitColor(i), pts };
+  });
+  const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
+  const py = (v) => T + (1 - v / 100) * (H - T - B);
+  const grid = [0, 50, 100].map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="0.1" /><text x="${L - 8}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}</text>`).join('');
+  const lines = series.map((s) => {
+    const d = s.pts.map((p, i) => `${i ? 'L' : 'M'}${px(p.d).toFixed(1)},${py(p.v).toFixed(1)}`).join(' ');
+    const dots = s.pts.map((p) => `<circle cx="${px(p.d).toFixed(1)}" cy="${py(p.v).toFixed(1)}" r="2.4" fill="${s.color}"><title>${esc(s.name)} · day ${p.d}: ${p.v}%</title></circle>`).join('');
+    return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />${dots}`;
+  }).join('');
+  const step = window.innerWidth < 720 ? 5 : 2;
+  const xLabels = [];
+  for (let d = 1; d <= days; d += 1) {
+    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${H - 6}" class="axis" text-anchor="middle">${d}</text>`);
+  }
+  const legend = series.map((s) => `<span class="legend-item"><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
+  return `<div class="habit-lines-wrap">
+    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" role="img" aria-label="Each habit's completion through the month">${grid}${lines}${xLabels.join('')}</svg>
+    <div class="legend">${legend}</div>
+  </div>`;
+}
+
 function renderProgress() {
   const days30 = lastDays(30);
   const moods = days30.map(moodOf);
@@ -1750,29 +1786,7 @@ function renderProgress() {
     : emptyChart('No mood recorded yet. Pick a mood on a day page and this fills in.');
 
   const habitList = state.doc.habits || [];
-  const habitWeeks = 8;
-  const habitBody = habitList.length
-    ? habitList.map((h) => {
-      const weeks = [];
-      const thisWeekStart = startOfWeek(new Date());
-      for (let w = habitWeeks - 1; w >= 0; w -= 1) {
-        const start = addDays(thisWeekStart, -7 * w);
-        let done = 0;
-        for (let i = 0; i < 7; i += 1) if (habitChecked(h, addDays(start, i))) done += 1;
-        weeks.push(done);
-      }
-      const streak = habitStreakNow(h);
-      return `<div class="habit-progress">
-        <div class="habit-progress-head">
-          <span class="habit-name">${esc(h.name)}</span>
-          <span class="habit-streak">${streak ? `${streak} day${streak === 1 ? '' : 's'} in a row` : 'not yet started'}</span>
-        </div>
-        <svg viewBox="0 0 320 44" class="chart" role="img" aria-label="${esc(h.name)} over the last 8 weeks">
-          ${barChart(weeks, 320, 32, 'var(--sage)')}
-        </svg>
-      </div>`;
-    }).join('')
-    : emptyChart('No habits yet. Add one on the Habits tab and the streaks appear here.');
+  const habitBody = habitLineChart(habitList, state.cursor.getFullYear(), state.cursor.getMonth());
 
   const weekBars = [];
   const weekLabels = [];
@@ -1833,14 +1847,15 @@ function renderProgress() {
     <div class="page-head">
       <div>
         <h2>Progress</h2>
-        <p class="page-sub">${esc(String(year))} · what the days add up to</p>
+        <p class="page-sub">${MONTHS[state.cursor.getMonth()]} ${esc(String(year))} · what the days add up to</p>
       </div>
+      ${periodNav('month', 'Previous month', 'Next month')}
     </div>
     <div class="progress-grid">
       ${sectionCard('Mood', moodBody, recorded ? `${recorded} day${recorded === 1 ? '' : 's'} recorded · most often ${MOOD_WORD[mostOften]}` : '')}
       ${sectionCard('Journal', journalBody, '')}
       ${sectionCard('Tasks finished', tasksBody, '')}
-      ${sectionCard('Habits', habitBody, habitList.length ? `${habitList.length} tracked` : '')}
+      <div class="progress-wide">${sectionCard('Habits through the month', habitBody, habitList.length ? `${habitList.length} tracked` : '')}</div>
     </div>`;
 }
 
