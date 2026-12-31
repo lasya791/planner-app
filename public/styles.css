@@ -1266,7 +1266,7 @@ body {
 
 .money-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .money-wide { grid-column: 1 / -1; }
-.money-row { display: grid; grid-template-columns: 1fr auto 84px 24px; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
+.money-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px 84px 24px; gap: 8px; align-items: start; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
 .money-row input {
   border: 0; background: transparent; font: inherit; color: var(--ink);
   padding: 6px 2px; border-bottom: 1px solid transparent; min-width: 0;
@@ -1277,6 +1277,7 @@ body {
 .money-row:hover .del { opacity: 1; color: var(--warn); }
 .money-cat {
   font: inherit; font-size: 12px; color: var(--soft);
+  width: 100%; min-width: 0; margin-top: 4px;
   background: var(--paper-deep); border: 1px solid var(--line);
   border-radius: 8px; padding: 4px 6px;
 }
