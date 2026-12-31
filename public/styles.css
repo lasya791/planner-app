@@ -216,14 +216,15 @@ a { color: inherit; text-decoration: none; }
 }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs a {
-  padding: 7px 11px;
+  padding: 7px 12px;
   border-radius: 8px;
-  font-size: 13.5px;
-  color: var(--soft);
+  font-size: 13px;
+  color: var(--muted);
   white-space: nowrap;
+  letter-spacing: 0.01em;
 }
 .tabs a:hover { background: var(--paper-deep); }
-.tabs a.is-on { color: var(--accent-ink); background: var(--accent-wash); font-weight: 600; }
+.tabs a.is-on { color: var(--ink); background: rgba(34, 30, 25, 0.055); font-weight: 600; }
 
 .topbar-right { display: flex; align-items: center; gap: 8px; }
 
@@ -304,10 +305,11 @@ a { color: inherit; text-decoration: none; }
 }
 
 .page-sub {
-  font-size: 13px;
+  font-size: 11px;
   color: var(--muted);
-  margin: 4px 0 0;
-  letter-spacing: 0.02em;
+  margin: 8px 0 0;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
 .period-nav { display: flex; align-items: center; gap: 6px; }
@@ -336,11 +338,11 @@ a { color: inherit; text-decoration: none; }
 
 .card-title {
   font-family: var(--sans);
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--accent-ink);
+  color: var(--muted);
   margin: 0 0 14px;
 }
 
@@ -413,7 +415,7 @@ a { color: inherit; text-decoration: none; }
 
 /* ------------------------------ calendar ------------------------------- */
 
-.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--line-soft); }
 .cal-head {
   font-size: 11px;
   letter-spacing: 0.1em;
@@ -435,8 +437,8 @@ a { color: inherit; text-decoration: none; }
   transition: border-color 0.15s, background 0.15s;
 }
 .cal-cell:hover { border-color: var(--accent); background: var(--input-bg); }
-.cal-cell.is-out { background: transparent; border-color: transparent; color: var(--muted); }
-.cal-cell.is-today { border-color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); background: #fffaf6; }
+.cal-cell.is-out { background: transparent; color: var(--muted); opacity: 0.45; }
+.cal-cell.is-today { background: #fffaf6; }
 .cal-cell .num { font-size: 13px; color: var(--soft); }
 .cal-cell.is-today .num {
   color: #fff;
@@ -474,7 +476,7 @@ a { color: inherit; text-decoration: none; }
 .mini h4 {
   font-family: var(--serif);
   font-weight: 400;
-  font-size: 15px;
+  font-size: 17px;
   margin: 0 0 8px;
   color: var(--ink);
 }
@@ -498,7 +500,14 @@ a { color: inherit; text-decoration: none; }
   padding: 0;
 }
 .mini-day:hover { background: var(--paper-deep); }
-.mini-day.has { background: var(--accent-wash); color: var(--accent-ink); font-weight: 600; }
+.mini-day.has { color: var(--ink); font-weight: 600; }
+.mini-day.has::after {
+  content: "";
+  display: block;
+  width: 3px; height: 3px; border-radius: 50%;
+  background: var(--accent);
+  margin: 0 auto;
+}
 .mini-day.is-today { box-shadow: inset 0 0 0 1px var(--accent); }
 .mini-day.is-out { visibility: hidden; }
 
@@ -565,7 +574,7 @@ a { color: inherit; text-decoration: none; }
 .day-head h2 {
   font-family: var(--serif);
   font-weight: 400;
-  font-size: 42px;
+  font-size: 44px;
   margin: 0;
   letter-spacing: -0.03em;
 }
@@ -587,7 +596,7 @@ a { color: inherit; text-decoration: none; }
 .three-row.done input[type="text"] { color: var(--muted); text-decoration: line-through; }
 
 .lined {
-  --lh: 32px;
+  --lh: 34px;
   width: 100%;
   min-height: 300px;
   border: 0;
