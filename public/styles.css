@@ -1561,3 +1561,13 @@ textarea.is-scrollable.is-scrolled {
 .legend-item i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .habit-lines .end-label { font-size: 11px; font-weight: 650; }
 .legend-item b { color: var(--ink); font-weight: 650; margin-left: 2px; }
+
+/* ---- dragging a habit row into a new place ----------------------------- */
+.habit-table tbody tr { cursor: grab; }
+.habit-table tr.habit-dragging {
+  background: var(--accent-wash);
+  box-shadow: inset 3px 0 0 var(--accent);
+  cursor: grabbing;
+}
+.habit-table tr.habit-dragging td { border-color: transparent; }
+body.dragging-goal .habit-table tbody tr { cursor: grabbing; }

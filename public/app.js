@@ -1332,6 +1332,26 @@ function habitsGraph(habitList, y, m, key, total) {
   </div>`;
 }
 
+// The rows are built from the saved list every time, so what is on screen and
+// what is saved can never drift apart after a drag.
+function habitRowsHTML(habitList, y, m, key, total) {
+  return habitList.map((h, hi) => {
+    let done = 0;
+    const cells = Array.from({ length: total }, (_, i) => {
+      const k = `${key}-${pad(i + 1)}`;
+      const on = Boolean(h.checks && h.checks[k]);
+      if (on) done += 1;
+      const dow = new Date(y, m, i + 1).getDay();
+      return `<td class="${dow === 0 || dow === 6 ? 'weekend' : ''}"><button class="cell dot ${on ? 'on' : ''}" style="--dot:${habitColor(hi)}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button></td>`;
+    }).join('');
+    return `<tr data-habit-row="${h.id}">
+      <td class="name"><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></td>
+      ${cells}
+      <td class="count" data-count="${h.id}">${done}</td>
+    </tr>`;
+  }).join('');
+}
+
 function renderHabits() {
   const d = state.cursor;
   const y = d.getFullYear();
@@ -1368,23 +1388,7 @@ function renderHabits() {
     return `<th class="${dow === 0 || dow === 6 ? 'weekend' : ''}${quiet}">${day}</th>`;
   }).join('');
 
-  const body = habitList.length
-    ? habitList.map((h, hi) => {
-      let done = 0;
-      const cells = Array.from({ length: total }, (_, i) => {
-        const k = `${key}-${pad(i + 1)}`;
-        const on = Boolean(h.checks && h.checks[k]);
-        if (on) done += 1;
-        const dow = new Date(y, m, i + 1).getDay();
-        return `<td class="${dow === 0 || dow === 6 ? 'weekend' : ''}"><button class="cell dot ${on ? 'on' : ''}" style="--dot:${habitColor(hi)}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button></td>`;
-      }).join('');
-      return `<tr>
-        <td class="name"><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></td>
-        ${cells}
-        <td class="count" data-count="${h.id}">${done}</td>
-      </tr>`;
-    }).join('')
-    : '';
+  const body = habitRowsHTML(habitList, y, m, key, total);
 
   els.view.innerHTML = `${head}
     <section class="card">
@@ -2307,8 +2311,12 @@ function bindShell() {
   // The tick and the delete x keep their own jobs; anywhere else on the row drags.
   function dragOrigin(target) {
     if (!target || !target.closest) return null;
-    if (target.closest('input, button, select')) return null;
-    return target.closest('.goal');
+    if (target.closest('button, select')) return null;
+    const goal = target.closest('.goal');
+    if (goal) return goal;
+    const row = target.closest('.habit-table tbody tr');
+    if (row) return row;
+    return null;
   }
 
   function liftPress(held) {
@@ -2316,7 +2324,54 @@ function bindShell() {
     if (active && active.blur && held.row.contains(active)) active.blur();
     const sel = window.getSelection && window.getSelection();
     if (sel && sel.removeAllRanges) sel.removeAllRanges();
-    beginGoalDrag(held.row, { clientY: held.y });
+    if (held.row.tagName === 'TR') beginHabitDrag(held.row, held.y);
+    else beginGoalDrag(held.row, { clientY: held.y });
+  }
+
+  // A habit row slides up and down inside its own table. On the drop the saved
+  // list is reordered first and the rows are rebuilt from it, so the two can
+  // never disagree about which habit is where.
+  function beginHabitDrag(row, y) {
+    const tbody = row.parentNode;
+    const rows = [...tbody.rows];
+    document.body.classList.add('dragging-goal');
+    row.classList.add('habit-dragging');
+    goalDrag = { kind: 'habit', row, tbody, from: rows.indexOf(row), dropIndex: rows.indexOf(row) };
+  }
+
+  function moveHabitDrag(clientY) {
+    const { row, tbody } = goalDrag;
+    const others = [...tbody.rows].filter((r) => r !== row);
+    let before = null;
+    for (const r of others) {
+      const b = r.getBoundingClientRect();
+      if (clientY < b.top + b.height / 2) { before = r; break; }
+    }
+    if (before) { if (row.nextSibling !== before) tbody.insertBefore(row, before); }
+    else if (tbody.lastElementChild !== row) tbody.appendChild(row);
+    goalDrag.dropIndex = [...tbody.rows].indexOf(row);
+    const edge = 70;
+    if (clientY < edge) window.scrollBy(0, -14);
+    else if (clientY > window.innerHeight - edge) window.scrollBy(0, 14);
+  }
+
+  function endHabitDrag(commit) {
+    const { row, tbody, from, dropIndex } = goalDrag;
+    goalDrag = null;
+    document.body.classList.remove('dragging-goal');
+    row.classList.remove('habit-dragging');
+    const list = habits();
+    if (!commit || dropIndex === from) {
+      const others = [...tbody.rows].filter((r) => r !== row);
+      tbody.insertBefore(row, others[from] || null);
+      return;
+    }
+    const [item] = list.splice(from, 1);
+    list.splice(dropIndex, 0, item);
+    const y = state.cursor.getFullYear();
+    const m = state.cursor.getMonth();
+    tbody.innerHTML = habitRowsHTML(list, y, m, mkey(state.cursor), daysInMonth(y, m));
+    touch();
   }
 
   function armDrag(row, x, y, kind) {
@@ -2367,6 +2422,7 @@ function bindShell() {
 
   function moveGoalDrag(clientY) {
     if (!goalDrag) return;
+    if (goalDrag.kind === 'habit') { moveHabitDrag(clientY); return; }
     const { row, placeholder } = goalDrag;
     row.style.top = `${clientY - goalDrag.offsetY}px`;
     const others = goalRows().filter((el) => el !== row);
@@ -2391,6 +2447,7 @@ function bindShell() {
   function endGoalDrag(commit) {
     releasePress();
     if (!goalDrag) return;
+    if (goalDrag.kind === 'habit') { endHabitDrag(commit); return; }
     const { row, placeholder, path, from, dropIndex } = goalDrag;
     goalDrag = null;
     document.body.classList.remove('dragging-goal');
