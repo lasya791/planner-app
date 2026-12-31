@@ -1546,7 +1546,7 @@ function renderMoney() {
           ${byCat.length ? moneyBars(byCat) : '<p class="empty-hint">Nothing spent yet this month. Add expenses on the List tab and they appear here.</p>'}
         </section>
         <section class="card money-wide">
-          <div class="card-head-row"><h3 class="card-title">Total spend, last six months</h3><span class="card-count">${months.map((x) => x.label).join(' · ')}</span></div>
+          <div class="card-head-row"><h3 class="card-title">Total spend, last six months</h3><span class="card-count">${money(months.reduce((t, x) => t + x.value, 0))} in six months</span></div>
           ${months.some((x) => x.value > 0) ? moneyLine(months) : '<p class="empty-hint">No spending recorded yet. The line appears once a month has entries.</p>'}
         </section>
       </div>`;
