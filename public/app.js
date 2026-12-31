@@ -126,6 +126,19 @@ function deletePath(path) {
   if (Array.isArray(parent) && Number.isInteger(idx)) parent.splice(idx, 1);
 }
 
+// Moves one row inside a list and keeps her new order: the up/down buttons use
+// it on a phone, dragging uses it on a computer.
+function moveInList(path, from, to) {
+  const list = getPath(state.doc, path);
+  if (!Array.isArray(list)) return;
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return;
+  if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return;
+  const [item] = list.splice(from, 1);
+  list.splice(to, 0, item);
+  touch();
+  route();
+}
+
 function newId() { return Math.random().toString(36).slice(2, 9); }
 
 function remember(key, value) {
@@ -165,7 +178,12 @@ function ensureDay(key) {
   if (!state.doc.days[key]) state.doc.days[key] = { plan: '', top: [], notes: '', gratitude: '' };
   const d = state.doc.days[key];
   if (!Array.isArray(d.top)) d.top = [];
-  while (d.top.length < 3) d.top.push({ text: '', done: false });
+  // She decides how many things a day holds. The first time a day is opened it
+  // starts with three empty rows; nothing is ever padded back to three after that.
+  if (!d.top.length && !d.topSeeded) {
+    d.topSeeded = true;
+    d.top.push({ text: '', done: false }, { text: '', done: false }, { text: '', done: false });
+  }
   if (typeof d.plan !== 'string') d.plan = '';
   if (typeof d.notes !== 'string') d.notes = '';
   if (typeof d.gratitude !== 'string') d.gratitude = '';
@@ -390,7 +408,7 @@ function blockHTML(block, basePath, index) {
       const body = rows.map((row, ri) => {
         const cells = f.columns.map((c, ci) => (c.type === 'check'
           ? `<input type="checkbox" data-bind="${fieldPath}.${ri}.${ci}" ${row && row[ci] ? 'checked' : ''} aria-label="${esc(c.label)}">`
-          : `<input type="text" data-bind="${fieldPath}.${ri}.${ci}" value="${esc(row ? row[ci] : '')}" placeholder="${esc(c.placeholder || '')}">`)).join('');
+          : `<textarea class="grow tpl-cell" rows="1" data-bind="${fieldPath}.${ri}.${ci}" placeholder="${esc(c.placeholder || '')}">${esc(row ? row[ci] : '')}</textarea>`)).join('');
         return `<div class="tpl-row" style="grid-template-columns:${cols} 22px">${cells}<button class="del" data-del-row="${fieldPath}.${ri}" title="Remove row">×</button></div>`;
       }).join('');
       return `<div class="bfield">
@@ -404,7 +422,7 @@ function blockHTML(block, basePath, index) {
     }
     return `<div class="bfield">
       ${f.label ? `<span>${esc(f.label)}</span>` : ''}
-      <input class="single-line" type="text" data-bind="${fieldPath}" value="${esc(value || '')}" placeholder="${esc(f.placeholder || '')}">
+      <textarea class="grow single-line" rows="1" data-bind="${fieldPath}" placeholder="${esc(f.placeholder || '')}">${esc(value || '')}</textarea>
     </div>`;
   }).join('');
 
@@ -874,6 +892,21 @@ function relaxSpelling(root) {
   }
 }
 
+// Long writing grows downwards instead of running off to the side. Every field
+// that can hold a sentence is a textarea that sizes itself to what is in it.
+function autoGrow(el) {
+  if (!el || !el.classList || !el.classList.contains('grow')) return;
+  el.style.height = 'auto';
+  const next = el.scrollHeight;
+  if (next) el.style.height = `${next + 2}px`;
+}
+
+function growAll(root) {
+  const scope = root || els.view;
+  if (!scope || !scope.querySelectorAll) return;
+  scope.querySelectorAll('textarea.grow').forEach(autoGrow);
+}
+
 // Keep the tab row pinned to its start whenever every tab already fits, so a
 // click never leaves the first label clipped by a pixel or two.
 function settleTabs() {
@@ -927,6 +960,7 @@ function route() {
   else renderNotes();
 
   relaxSpelling(els.view);
+  growAll(els.view);
   window.scrollTo({ top: 0 });
 }
 
@@ -935,9 +969,14 @@ function route() {
 function goalRow(listPath, index, goal) {
   const textPath = `${listPath}.${index}.text`;
   const donePath = `${listPath}.${index}.done`;
-  return `<div class="goal ${goal.done ? 'done' : ''}">
+  return `<div class="goal ${goal.done ? 'done' : ''}" data-goal-list="${listPath}" data-goal-index="${index}">
+    <span class="grip" draggable="true" title="Drag to reorder" aria-hidden="true">⠿</span>
     <input type="checkbox" data-check="${donePath}" ${goal.done ? 'checked' : ''} aria-label="Done">
-    <input type="text" data-bind="${textPath}" value="${esc(goal.text || '')}" placeholder="Write it down">
+    <textarea class="grow goal-text" rows="1" data-bind="${textPath}" placeholder="Write it down">${esc(goal.text || '')}</textarea>
+    <span class="mv-row">
+      <button class="mv" data-move="${listPath}" data-index="${index}" data-dir="-1" title="Move up" aria-label="Move up">↑</button>
+      <button class="mv" data-move="${listPath}" data-index="${index}" data-dir="1" title="Move down" aria-label="Move down">↓</button>
+    </span>
     <button class="del" data-del="${listPath}.${index}" title="Remove" aria-label="Remove">×</button>
   </div>`;
 }
@@ -945,7 +984,7 @@ function goalRow(listPath, index, goal) {
 function goalsBlock(listPath, list, placeholder) {
   return `<div class="goals">${list.map((g, i) => goalRow(listPath, i, g)).join('')}</div>
     <div class="add-row">
-      <input type="text" data-add-input="${listPath}" placeholder="${esc(placeholder)}" />
+      <textarea class="grow add-input" rows="1" data-add-input="${listPath}" placeholder="${esc(placeholder)}"></textarea>
       <button data-add="${listPath}">Add</button>
     </div>`;
 }
@@ -1045,7 +1084,7 @@ function renderMonth() {
     <div class="grid-2">
       <section class="card">
         <h3 class="card-title">This month</h3>
-        <input class="single-line" type="text" data-bind="months.${key}.focus" value="${esc(month.focus || '')}" placeholder="The one thing this month is about" style="margin-bottom:16px" />
+        <textarea class="grow single-line" rows="1" data-bind="months.${key}.focus" placeholder="The one thing this month is about" style="margin-bottom:16px">${esc(month.focus || '')}</textarea>
         ${goalsBlock(`months.${key}.goals`, month.goals, 'Add a goal for this month')}
       </section>
       <section class="card">
@@ -1102,7 +1141,8 @@ function renderDay() {
 
   const rows = day.top.map((item, i) => `<div class="three-row ${item.done ? 'done' : ''}">
       <input type="checkbox" data-check="days.${k}.top.${i}.done" ${item.done ? 'checked' : ''} aria-label="Done">
-      <input type="text" data-bind="days.${k}.top.${i}.text" value="${esc(item.text || '')}" placeholder="${i === 0 ? 'First thing' : i === 1 ? 'Second thing' : 'Third thing'}">
+      <textarea class="grow three-text" rows="1" data-bind="days.${k}.top.${i}.text" placeholder="${i === 0 ? 'First thing' : i === 1 ? 'Second thing' : i === 2 ? 'Third thing' : 'Next thing'}">${esc(item.text || '')}</textarea>
+      <button class="del" data-del="days.${k}.top.${i}" title="Remove" aria-label="Remove">×</button>
     </div>`).join('');
 
   const habitRows = habitList.length
@@ -1128,6 +1168,7 @@ function renderDay() {
             <span class="card-count">${day.top.filter((t) => t.done).length} of ${day.top.length}</span>
           </div>
           <div class="three">${rows}</div>
+          <button class="add-thing" data-add-top="${k}">+ Add a thing</button>
         </section>
         <section class="card journal-card">
           <h3 class="card-title">Journal</h3>
@@ -1140,11 +1181,11 @@ function renderDay() {
           <div class="journal-foot">
             <label class="good-line">
               <span>One good thing</span>
-              <input class="single-line" type="text" data-bind="days.${k}.gratitude" value="${esc(day.gratitude || '')}" placeholder="Something worth keeping">
+              <textarea class="grow single-line" rows="1" data-bind="days.${k}.gratitude" placeholder="Something worth keeping">${esc(day.gratitude || '')}</textarea>
             </label>
             <label class="good-line">
               <span>Evening, one line</span>
-              <input class="single-line" type="text" data-bind="days.${k}.evening" value="${esc(day.evening || '')}" placeholder="Before you close the day">
+              <textarea class="grow single-line" rows="1" data-bind="days.${k}.evening" placeholder="Before you close the day">${esc(day.evening || '')}</textarea>
             </label>
           </div>
         </section>
@@ -1426,7 +1467,7 @@ function moneyRows(list, key, kind, monthKey) {
       ? `<select class="money-cat" data-bind="${base}.category">${MONEY_CATEGORIES.map((c) => `<option value="${c}"${(row.category || 'Other') === c ? ' selected' : ''}>${c}</option>`).join('')}</select>`
       : '';
     return `<div class="money-row">
-      <input type="text" class="money-label" data-bind="${base}.label" value="${esc(row.label || '')}" placeholder="${kind === 'income' ? 'Where it came from' : kind === 'bills' ? 'Which bill' : 'What you spent on'}">
+      <textarea class="grow money-label" rows="1" data-bind="${base}.label" placeholder="${kind === 'income' ? 'Where it came from' : kind === 'bills' ? 'Which bill' : 'What you spent on'}">${esc(row.label || '')}</textarea>
       ${cat}
       <input type="text" class="money-amount" inputmode="decimal" data-bind="${base}.amount" value="${esc(row.amount == null ? '' : String(row.amount))}" placeholder="0">
       <button class="del" data-del-row="${base}" title="Remove" aria-label="Remove">×</button>
@@ -1556,6 +1597,7 @@ function renderMoney() {
         </section>
       </div>`;
     relaxSpelling(els.view);
+    growAll(els.view);
     return;
   }
 
@@ -1576,6 +1618,7 @@ function renderMoney() {
       </section>
     </div>`;
   relaxSpelling(els.view);
+  growAll(els.view);
 }
 
 function renderProgress() {
@@ -1726,6 +1769,7 @@ function closePicker() {
 function onInput(e) {
   const el = e.target;
   if (!el || !el.getAttribute) return;
+  if (el.classList && el.classList.contains('grow')) autoGrow(el);
 
   if (el.hasAttribute('data-journal-search')) {
     const q = el.value.trim().toLowerCase();
@@ -1788,7 +1832,7 @@ function addToList(path, value) {
 }
 
 function onClick(e) {
-  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode]');
+  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-move],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode]');
   if (!target) return;
 
   if (target.hasAttribute('data-habit') && target.tagName !== 'INPUT') {
@@ -1826,6 +1870,25 @@ function onClick(e) {
     if (input) input.value = '';
     touch();
     route();
+    return;
+  }
+
+  const movePath = target.getAttribute('data-move');
+  if (movePath) {
+    const from = Number(target.getAttribute('data-index'));
+    const dir = Number(target.getAttribute('data-dir'));
+    moveInList(movePath, from, from + dir);
+    return;
+  }
+
+  const addTop = target.getAttribute('data-add-top');
+  if (addTop) {
+    const d = ensureDay(addTop);
+    d.top.push({ text: '', done: false });
+    touch();
+    route();
+    const next = els.view.querySelector(`textarea[data-bind="days.${addTop}.top.${d.top.length - 1}.text"]`);
+    if (next) next.focus();
     return;
   }
 
@@ -1965,6 +2028,57 @@ function showUpdateBar() {
 }
 
 function bindShell() {
+  // Reordering year and month goals: drag the grip on a computer, or use the
+  // up and down arrows, which work everywhere including a phone.
+  let dragGoal = null;
+  els.view.addEventListener('dragstart', (e) => {
+    const grip = e.target.closest ? e.target.closest('.grip') : null;
+    const row = grip ? grip.closest('.goal') : null;
+    if (!row) return;
+    dragGoal = { path: row.getAttribute('data-goal-list'), index: Number(row.getAttribute('data-goal-index')) };
+    row.classList.add('dragging');
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', 'goal'); } catch (err) { /* older browsers */ }
+    }
+  });
+  els.view.addEventListener('dragover', (e) => {
+    if (!dragGoal) return;
+    const row = e.target.closest ? e.target.closest('.goal') : null;
+    if (!row || row.getAttribute('data-goal-list') !== dragGoal.path) return;
+    e.preventDefault();
+    row.classList.add('drop-here');
+  });
+  els.view.addEventListener('dragleave', (e) => {
+    const row = e.target.closest ? e.target.closest('.goal') : null;
+    if (row) row.classList.remove('drop-here');
+  });
+  els.view.addEventListener('drop', (e) => {
+    const row = e.target.closest ? e.target.closest('.goal') : null;
+    if (!dragGoal || !row) return;
+    const path = row.getAttribute('data-goal-list');
+    const to = Number(row.getAttribute('data-goal-index'));
+    const fromPath = dragGoal.path;
+    const from = dragGoal.index;
+    dragGoal = null;
+    e.preventDefault();
+    els.view.querySelectorAll('.goal').forEach((el) => el.classList.remove('drop-here', 'dragging'));
+    if (path !== fromPath) return;
+    moveInList(path, from, to);
+  });
+  els.view.addEventListener('dragend', () => {
+    dragGoal = null;
+    els.view.querySelectorAll('.goal').forEach((el) => el.classList.remove('drop-here', 'dragging'));
+  });
+  // Enter adds a goal; Shift+Enter is a new line inside the same one.
+  els.view.addEventListener('keydown', (e) => {
+    const el = e.target;
+    if (!el || !el.getAttribute || !el.hasAttribute('data-add-input')) return;
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    e.preventDefault();
+    const btn = document.querySelector(`[data-add="${el.getAttribute('data-add-input')}"]`);
+    if (btn) btn.click();
+  });
   els.view.addEventListener('input', onInput);
   els.view.addEventListener('change', onInput);
   els.view.addEventListener('click', onClick);
