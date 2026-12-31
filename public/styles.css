@@ -892,3 +892,33 @@ a { color: inherit; text-decoration: none; }
   font-size: 13px;
   box-shadow: 0 12px 30px -20px rgba(40, 32, 20, 0.7);
 }
+
+/* --------------------------- template library --------------------------- */
+
+.tpl-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.tpl-tag {
+  font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px;
+}
+.tpl-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.tpl-actions .mini-btn { margin-top: 0; }
+.mini-btn.quiet { color: var(--muted); border-color: var(--line-soft); }
+.mini-btn.quiet:hover { color: var(--soft); }
+
+.editor .bfield > span { margin-bottom: 6px; }
+.editor .select {
+  width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--input-bg); color: var(--ink); font-size: 14px;
+}
+.field-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px 24px; gap: 8px; align-items: center; margin-bottom: 8px; }
+.field-row .field-label {
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px;
+  background: var(--input-bg); color: var(--ink); outline: none; min-width: 0;
+}
+.field-row .field-label:focus { border-color: var(--accent); }
+.field-row .field-type {
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 6px; font-size: 12.5px;
+  background: var(--input-bg); color: var(--soft);
+}
+.field-row .del { border: 0; background: transparent; color: var(--muted); font-size: 15px; }
+.editor .btn-primary { margin-top: 14px; }

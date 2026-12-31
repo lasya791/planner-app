@@ -134,6 +134,17 @@ function normaliseDoc(doc) {
   if (!d.days || typeof d.days !== 'object') d.days = {};
   if (!Array.isArray(d.habits)) d.habits = [];
   if (!d.weeks || typeof d.weeks !== 'object') d.weeks = {};
+  if (!Array.isArray(d.templates) || !d.templates.length) {
+    d.templates = BUILTIN_TEMPLATES.map((t) => JSON.parse(JSON.stringify({ ...t, builtin: true })));
+  }
+  ['days', 'weeks', 'months'].forEach((bucket) => {
+    Object.values(d[bucket] || {}).forEach((entry) => {
+      if (!Array.isArray(entry.blocks)) return;
+      entry.blocks = entry.blocks.map((b) => (b && b.tplId
+        ? b
+        : { id: (b && b.id) || newId(), tplId: (b && b.t) || '', values: (b && b.fields) || {} }));
+    });
+  });
   if (typeof d.notes !== 'string') d.notes = '';
   d.habits.forEach((h) => {
     if (!h.id) h.id = newId();
@@ -236,7 +247,7 @@ function journalStreak() {
 
 /* ------------------------------- templates -------------------------------- */
 
-const TEMPLATES = [
+const BUILTIN_TEMPLATES = [
   {
     id: 'daily',
     name: 'Daily page',
@@ -364,27 +375,51 @@ function blocksBase(where, key) {
   return `months.${key}.blocks`;
 }
 
+function templates() { return state.doc.templates; }
+
+function templateById(id) { return templates().find((t) => t.id === id); }
+
+function newFieldKey() { return `f${Math.random().toString(36).slice(2, 7)}`; }
+
+function templateUsage(templateId) {
+  let count = 0;
+  ['days', 'weeks', 'months'].forEach((bucket) => {
+    Object.values(state.doc[bucket] || {}).forEach((entry) => {
+      if (Array.isArray(entry.blocks)) count += entry.blocks.filter((b) => b.tplId === templateId).length;
+    });
+  });
+  return count;
+}
+
 function insertBlock(templateId, where, key) {
-  const tpl = TEMPLATES.find((t) => t.id === templateId);
+  const tpl = templateById(templateId);
   if (!tpl) return;
   const store = blockStore(where, key);
-  const fields = {};
+  const values = {};
   tpl.fields.forEach((f) => {
-    if (f.type === 'rows') fields[f.key] = Array.from({ length: 3 }, () => f.columns.map(() => ''));
-    else if (f.type === 'check') fields[f.key] = false;
-    else fields[f.key] = '';
+    if (f.type === 'rows') values[f.key] = Array.from({ length: 3 }, () => f.columns.map(() => ''));
+    else if (f.type === 'check') values[f.key] = false;
+    else values[f.key] = '';
   });
-  store.blocks.push({ id: newId(), t: tpl.id, title: tpl.name, fields });
+  store.blocks.push({ id: newId(), tplId: tpl.id, values });
   touch();
 }
 
 function blockHTML(block, basePath, index) {
-  const tpl = TEMPLATES.find((t) => t.id === block.t);
-  if (!tpl) return '';
+  const tpl = templateById(block.tplId);
   const p = `${basePath}.${index}`;
+  if (!tpl) {
+    return `<section class="card block">
+      <div class="block-head">
+        <h3 class="card-title">Page from a deleted template</h3>
+        <button class="del block-del" data-del-block="${p}" title="Remove this page">×</button>
+      </div>
+    </section>`;
+  }
+  const values = block.values || {};
   const fields = tpl.fields.map((f) => {
-    const fieldPath = `${p}.fields.${f.key}`;
-    const value = block.fields ? block.fields[f.key] : '';
+    const fieldPath = `${p}.values.${f.key}`;
+    const value = values[f.key];
     if (f.type === 'area') {
       return `<div class="bfield">
         ${f.label ? `<span>${esc(f.label)}</span>` : ''}
@@ -418,7 +453,7 @@ function blockHTML(block, basePath, index) {
 
   return `<section class="card block">
     <div class="block-head">
-      <h3 class="card-title">${esc(block.title || tpl.name)}</h3>
+      <h3 class="card-title">${esc(tpl.name)}</h3>
       <button class="del block-del" data-del-block="${p}" title="Remove this page">×</button>
     </div>
     ${fields}
@@ -436,17 +471,35 @@ function blocksSection(where, key) {
   </div>`;
 }
 
+function scopeLabel(where) {
+  return where === 'day' ? 'day pages' : where === 'week' ? 'week pages' : 'month pages';
+}
+
+function targetFor(where) {
+  if (where === 'day') return todayKey();
+  if (where === 'week') return dkey(startOfWeek(new Date()));
+  return mkey(new Date());
+}
+
 function renderTemplates() {
-  const cards = TEMPLATES.map((t) => {
-    const targetKey = t.where === 'day' ? todayKey()
-      : t.where === 'week' ? dkey(startOfWeek(new Date())) : mkey(new Date());
-    const whereLabel = t.where === 'day' ? 'today' : t.where === 'week' ? 'this week' : 'this month';
+  const list = templates();
+  const cards = list.map((t) => {
     const prompts = t.fields.filter((f) => f.label).map((f) => f.label);
+    const used = templateUsage(t.id);
+    const whereLabel = t.where === 'day' ? 'today' : t.where === 'week' ? 'this week' : 'this month';
     return `<section class="card tpl-card">
-      <h3 class="card-title">${esc(t.name)}</h3>
-      <p class="tpl-blurb">${esc(t.blurb)}</p>
-      <ul class="tpl-prompts">${prompts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-      <button class="mini-btn" data-template-insert="${t.id}" data-target="${targetKey}">Add to ${whereLabel}</button>
+      <div class="tpl-card-head">
+        <h3 class="card-title">${esc(t.name)}</h3>
+        ${t.builtin ? '<span class="tpl-tag">built in</span>' : ''}
+      </div>
+      <p class="tpl-blurb">For ${esc(scopeLabel(t.where))}${used ? ` · used ${used} ${used === 1 ? 'time' : 'times'}` : ''}</p>
+      ${prompts.length ? `<ul class="tpl-prompts">${prompts.slice(0, 6).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <div class="tpl-actions">
+        <button class="mini-btn" data-template-insert="${t.id}" data-target="${targetFor(t.where)}">Add to ${whereLabel}</button>
+        <button class="mini-btn quiet" data-edit-template="${t.id}">Edit</button>
+        <button class="mini-btn quiet" data-copy-template="${t.id}">Duplicate</button>
+        ${t.builtin ? '' : `<button class="mini-btn quiet" data-delete-template="${t.id}">Delete</button>`}
+      </div>
     </section>`;
   }).join('');
 
@@ -456,643 +509,10 @@ function renderTemplates() {
         <h2>Templates</h2>
         <p class="page-sub">Pages you can drop into any day, week or month</p>
       </div>
+      <button class="mini-btn" data-new-template="1">New template</button>
     </div>
     <div class="tpl-grid">${cards}</div>
-    <p class="empty-hint">A page you add stays on that day or week. Open it again any time and it is exactly as you left it.</p>`;
-}
-
-function dayHasContent(key) {
-  const d = state.doc.days[key];
-  if (d) {
-    if ((d.notes || '').trim() || (d.plan || '').trim() || (d.gratitude || '').trim()) return true;
-    if (d.journal && (d.journal.text || '').trim()) return true;
-    if ((d.evening || '').trim()) return true;
-    if (Array.isArray(d.top) && d.top.some((t) => t && (t.text || '').trim())) return true;
-  }
-  return state.doc.habits.some((h) => h.checks && h.checks[key]);
-}
-
-function dayPreview(key) {
-  const d = state.doc.days[key];
-  if (!d) return '';
-  return (d.plan || '').trim() || (d.notes || '').trim();
-}
-
-/* --------------------------------- saving -------------------------------- */
-
-function setSave(mode) {
-  els.save.dataset.state = mode;
-  els.save.textContent = mode === 'saved' ? 'Saved'
-    : mode === 'saving' ? 'Saving…'
-      : 'Not saved, retrying';
-}
-
-function mirror() {
-  try {
-    localStorage.setItem('planner:doc', JSON.stringify({ email: state.email, at: Date.now(), doc: state.doc }));
-  } catch (err) { /* storage full or blocked - the server copy still has it */ }
-}
-
-function readMirror() {
-  try {
-    const raw = localStorage.getItem('planner:doc');
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && parsed.doc ? parsed : null;
-  } catch (err) { return null; }
-}
-
-function touch() {
-  state.dirty = true;
-  setSave('saving');
-  clearTimeout(state.saveTimer);
-  state.saveTimer = setTimeout(() => flush(), 700);
-}
-
-async function flush(keepalive) {
-  clearTimeout(state.saveTimer);
-  if (!state.dirty || state.inflight || !state.doc) return;
-  state.inflight = true;
-  setSave('saving');
-  try {
-    const res = await fetch('/api/doc', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      keepalive: Boolean(keepalive),
-      body: JSON.stringify({ doc: state.doc }),
-    });
-    if (!res.ok) throw new Error('save failed');
-    state.dirty = false;
-    setSave('saved');
-    mirror();
-  } catch (err) {
-    setSave('error');
-    clearTimeout(state.retryTimer);
-    state.retryTimer = setTimeout(() => flush(), 4000);
-  } finally {
-    state.inflight = false;
-    if (state.dirty) {
-      clearTimeout(state.saveTimer);
-      state.saveTimer = setTimeout(() => flush(), 700);
-    }
-  }
-}
-
-/* ---------------------------------- api ---------------------------------- */
-
-async function api(method, url, body) {
-  const res = await fetch(url, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    credentials: 'same-origin',
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  let data = null;
-  try { data = await res.json(); } catch (err) { data = null; }
-  if (!res.ok) {
-    const error = new Error((data && data.error) || 'Something went wrong.');
-    error.status = res.status;
-    throw error;
-  }
-  return data;
-}
-
-/* ---------------------------------- auth --------------------------------- */
-
-let authMode = 'login';
-
-function bindAuth() {
-  document.querySelectorAll('[data-auth-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      authMode = btn.dataset.authMode;
-      document.querySelectorAll('[data-auth-mode]').forEach((b) => b.classList.toggle('is-on', b === btn));
-      const pw = document.getElementById('auth-password');
-      pw.autocomplete = authMode === 'signup' ? 'new-password' : 'current-password';
-      document.getElementById('auth-submit').textContent = authMode === 'signup' ? 'Create account' : 'Sign in';
-      document.getElementById('auth-error').hidden = true;
-    });
-  });
-  document.getElementById('auth-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const email = document.getElementById('auth-email').value.trim();
-    const password = document.getElementById('auth-password').value;
-    const errorEl = document.getElementById('auth-error');
-    const submit = document.getElementById('auth-submit');
-    errorEl.hidden = true;
-    submit.disabled = true;
-    submit.textContent = authMode === 'signup' ? 'Creating…' : 'Signing in…';
-    try {
-      await api('POST', authMode === 'signup' ? '/api/signup' : '/api/login', { email, password });
-      state.email = email.toLowerCase();
-      document.getElementById('auth-password').value = '';
-      await openPlanner();
-    } catch (err) {
-      errorEl.textContent = err.message;
-      errorEl.hidden = false;
-      submit.disabled = false;
-      submit.textContent = authMode === 'signup' ? 'Create account' : 'Sign in';
-    }
-  });
-}
-
-function showAuth() {
-  els.app.classList.add('hidden');
-  els.auth.classList.remove('hidden');
-}
-
-function showBanner(text) {
-  els.banner.textContent = text;
-  els.banner.classList.remove('hidden');
-}
-function hideBanner() { els.banner.classList.add('hidden'); }
-
-async function openPlanner() {
-  let doc = null;
-  try {
-    const result = await api('GET', '/api/doc');
-    doc = result.doc;
-    hideBanner();
-  } catch (err) {
-    const cached = readMirror();
-    if (cached && cached.email === state.email) {
-      doc = cached.doc;
-      showBanner('Showing the copy saved on this device. Changes will sync when the connection is back.');
-    } else {
-      showAuth();
-      return;
-    }
-  }
-  state.doc = normaliseDoc(doc);
-  mirror();
-  els.auth.classList.add('hidden');
-  els.app.classList.remove('hidden');
-  els.accountEmail.textContent = state.email;
-  if (!location.hash) {
-    location.hash = `#/day/${todayKey()}`;
-  } else {
-    route();
-  }
-}
-
-function exportData() {
-  try {
-    const payload = {
-      app: 'planner',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      email: state.email,
-      doc: state.doc,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `planner-backup-${todayKey()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-  } catch (err) {
-    window.alert('Could not build the file just now.');
-  }
-}
-
-async function downloadPdf() {
-  const btn = document.getElementById('pdf-btn');
-  const label = btn.textContent;
-  if (!window.buildPlannerPdf) {
-    window.alert('The PDF builder did not load. Reload the page and try again.');
-    return;
-  }
-  btn.disabled = true;
-  btn.textContent = 'Building the PDF…';
-  try {
-    const bytes = await window.buildPlannerPdf(state.doc, {
-      year: new Date().getFullYear(),
-      owner: state.email,
-    });
-    const blob = new Blob([bytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `planner-${new Date().getFullYear()}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-  } catch (err) {
-    window.alert('Could not build the PDF just now. ' + (err && err.message ? err.message : ''));
-  } finally {
-    btn.disabled = false;
-    btn.textContent = label;
-  }
-}
-
-async function importData(event) {
-  const input = event.target;
-  const file = input.files && input.files[0];
-  if (!file) return;
-  try {
-    const text = await file.text();
-    const parsed = JSON.parse(text);
-    const incoming = parsed && parsed.doc ? parsed.doc : parsed;
-    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
-      throw new Error('That file does not look like a planner backup.');
-    }
-    const ok = window.confirm('Replace everything in this planner with the backup file? Your current entries will be overwritten.');
-    if (!ok) { input.value = ''; return; }
-    state.doc = normaliseDoc(incoming);
-    touch();
-    await flush();
-    input.value = '';
-    route();
-    window.alert('Backup restored.');
-  } catch (err) {
-    input.value = '';
-    window.alert(err.message || 'Could not read that file.');
-  }
-}
-
-async function signOut() {
-  try { await flush(); } catch (err) { /* ignore */ }
-  try { await api('POST', '/api/logout'); } catch (err) { /* ignore */ }
-  state.doc = null;
-  state.email = null;
-  els.accountMenu.classList.add('hidden');
-  showAuth();
-}
-
-/* -------------------------------- routing -------------------------------- */
-
-const VIEWS = ['year', 'month', 'week', 'day', 'journal', 'habits', 'notes', 'templates'];
-
-function keyFor(view, cursor) {
-  if (view === 'year') return String(cursor.getFullYear());
-  if (view === 'month' || view === 'habits') return mkey(cursor);
-  if (view === 'week' || view === 'day') return dkey(cursor);
-  return '';
-}
-
-function nav(view, key) {
-  const target = `#/${view}${key ? `/${key}` : ''}`;
-  if (location.hash === target) route();
-  else location.hash = target;
-}
-
-function route() {
-  const raw = decodeURIComponent(String(location.hash || '').replace(/^#\/?/, ''));
-  const parts = raw.split('/').filter(Boolean);
-  const view = VIEWS.includes(parts[0]) ? parts[0] : 'day';
-  const key = parts[1] || '';
-  state.view = view;
-
-  if (view === 'day' || view === 'week') {
-    state.cursor = key ? fromKey(key) : new Date();
-  } else if (view === 'month' || view === 'habits') {
-    state.cursor = key ? fromKey(`${key}-01`) : new Date();
-  } else if (view === 'year') {
-    state.cursor = key ? new Date(Number(key), 0, 1) : new Date();
-  } else {
-    state.cursor = new Date();
-  }
-
-  Array.from(els.tabs.children).forEach((a) => {
-    a.classList.toggle('is-on', a.dataset.tab === view);
-  });
-  els.brandYear.textContent = state.cursor.getFullYear();
-
-  if (view === 'year') renderYear();
-  else if (view === 'month') renderMonth();
-  else if (view === 'week') renderWeek();
-  else if (view === 'day') renderDay();
-  else if (view === 'journal') renderJournal();
-  else if (view === 'habits') renderHabits();
-  else if (view === 'templates') renderTemplates();
-  else renderNotes();
-
-  window.scrollTo({ top: 0 });
-}
-
-/* ------------------------------- fragments ------------------------------- */
-
-function goalRow(listPath, index, goal) {
-  const textPath = `${listPath}.${index}.text`;
-  const donePath = `${listPath}.${index}.done`;
-  return `<div class="goal ${goal.done ? 'done' : ''}">
-    <input type="checkbox" data-check="${donePath}" ${goal.done ? 'checked' : ''} aria-label="Done">
-    <input type="text" data-bind="${textPath}" value="${esc(goal.text || '')}" placeholder="Write it down">
-    <button class="del" data-del="${listPath}.${index}" title="Remove" aria-label="Remove">×</button>
-  </div>`;
-}
-
-function goalsBlock(listPath, list, placeholder) {
-  return `<div class="goals">${list.map((g, i) => goalRow(listPath, i, g)).join('')}</div>
-    <div class="add-row">
-      <input type="text" data-add-input="${listPath}" placeholder="${esc(placeholder)}" />
-      <button data-add="${listPath}">Add</button>
-    </div>`;
-}
-
-function periodNav(unit, back, forward) {
-  return `<div class="period-nav">
-    <button data-step="-1" data-unit="${unit}" title="${esc(back)}">‹</button>
-    <button data-step="1" data-unit="${unit}" title="${esc(forward)}">›</button>
-  </div>`;
-}
-
-/* --------------------------------- views --------------------------------- */
-
-function renderYear() {
-  const y = state.cursor.getFullYear();
-  const goals = state.doc.yearGoals;
-
-  const minis = MONTHS.map((name, mi) => {
-    const first = new Date(y, mi, 1);
-    const startPad = (first.getDay() + 6) % 7;
-    const total = daysInMonth(y, mi);
-    let cells = '';
-    for (let i = 0; i < startPad; i += 1) cells += '<span class="mini-day is-out"></span>';
-    for (let day = 1; day <= total; day += 1) {
-      const k = `${y}-${pad(mi + 1)}-${pad(day)}`;
-      const cls = ['mini-day'];
-      if (dayHasContent(k)) cls.push('has');
-      if (k === todayKey()) cls.push('is-today');
-      cells += `<button class="${cls.join(' ')}" data-goto="day" data-key="${k}">${day}</button>`;
-    }
-    return `<div class="mini">
-      <h4><button data-goto="month" data-key="${y}-${pad(mi + 1)}">${name}</button></h4>
-      <div class="mini-grid">${DOW_LETTER.map((l) => `<div class="mini-dow">${l}</div>`).join('')}${cells}</div>
-    </div>`;
-  }).join('');
-
-  els.view.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h2>${y}</h2>
-        <p class="page-sub">The whole year on one page</p>
-      </div>
-      ${periodNav('year', 'Previous year', 'Next year')}
-    </div>
-    <div class="grid-2">
-      <section class="card">
-        <h3 class="card-title">Goals for the year</h3>
-        ${goalsBlock('yearGoals', goals, 'Add a goal for the year')}
-      </section>
-      <section class="card">
-        <div class="year-grid">${minis}</div>
-      </section>
-    </div>`;
-}
-
-function renderMonth() {
-  const d = state.cursor;
-  const y = d.getFullYear();
-  const m = d.getMonth();
-  const key = `${y}-${pad(m + 1)}`;
-  const month = ensureMonth(key);
-
-  const startPad = (new Date(y, m, 1).getDay() + 6) % 7;
-  const total = daysInMonth(y, m);
-  const prevTotal = daysInMonth(y, m - 1);
-
-  let cells = DOW_SHORT.map((w) => `<div class="cal-head">${w}</div>`).join('');
-  for (let i = 0; i < startPad; i += 1) {
-    cells += `<div class="cal-cell is-out"><span class="num">${prevTotal - startPad + i + 1}</span></div>`;
-  }
-  for (let day = 1; day <= total; day += 1) {
-    const k = `${key}-${pad(day)}`;
-    const preview = dayPreview(k);
-    const has = dayHasContent(k);
-    cells += `<button class="cal-cell ${k === todayKey() ? 'is-today' : ''}" data-goto="day" data-key="${k}">
-      <span class="num">${day}</span>
-      ${preview ? `<span class="preview">${esc(preview)}</span>` : ''}
-      ${has ? '<span class="dot"></span>' : ''}
-    </button>`;
-  }
-  const trailing = (7 - ((startPad + total) % 7)) % 7;
-  for (let i = 1; i <= trailing; i += 1) {
-    cells += `<div class="cal-cell is-out"><span class="num">${i}</span></div>`;
-  }
-
-  els.view.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h2>${MONTHS[m]} ${y}</h2>
-        <p class="page-sub">Month ${m + 1} of 12</p>
-      </div>
-      ${periodNav('month', 'Previous month', 'Next month')}
-    </div>
-    <section class="card" style="margin-bottom:22px">
-      <div class="cal">${cells}</div>
-    </section>
-    <div class="grid-2">
-      <section class="card">
-        <h3 class="card-title">This month</h3>
-        <input class="single-line" type="text" data-bind="months.${key}.focus" value="${esc(month.focus || '')}" placeholder="The one thing this month is about" style="margin-bottom:16px" />
-        ${goalsBlock(`months.${key}.goals`, month.goals, 'Add a goal for this month')}
-      </section>
-      <section class="card">
-        <h3 class="card-title">Notes for the month</h3>
-        <textarea class="lined" data-bind="months.${key}.notes" placeholder="Anything worth keeping for this month">${esc(month.notes || '')}</textarea>
-      </section>
-    </div>
-    ${blocksSection('month', key)}`;
-}
-
-function renderWeek() {
-  const start = startOfWeek(state.cursor);
-  remember('week', dkey(start));
-  const end = addDays(start, 6);
-  const today = todayKey();
-  const habitList = habits();
-
-  const cols = DOW_SHORT.map((label, i) => {
-    const day = addDays(start, i);
-    const k = dkey(day);
-    const entry = state.doc.days[k] || {};
-    const pips = habitList.map((h) => `<button class="habit-pip ${h.checks && h.checks[k] ? 'on' : ''}" data-habit="${h.id}" data-date="${k}" title="${esc(h.name)}" aria-label="${esc(h.name)}">✓</button>`).join('');
-    return `<div class="week-col ${k === today ? 'is-today' : ''}">
-      <button class="week-day" data-goto="day" data-key="${k}">
-        <span class="dow">${label}</span>
-        <span class="d">${day.getDate()}</span>
-      </button>
-      <textarea data-bind="days.${k}.plan" placeholder="…">${esc(entry.plan || '')}</textarea>
-      ${pips ? `<div class="week-habits">${pips}</div>` : ''}
-    </div>`;
-  }).join('');
-
-  const sameMonth = start.getMonth() === end.getMonth();
-  const label = sameMonth
-    ? `${MONTHS[start.getMonth()]} ${start.getDate()}–${end.getDate()}`
-    : `${MONTHS[start.getMonth()].slice(0, 3)} ${start.getDate()} – ${MONTHS[end.getMonth()].slice(0, 3)} ${end.getDate()}`;
-
-  els.view.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h2>${label}</h2>
-        <p class="page-sub">Week ${isoWeek(start)} · ${start.getFullYear()}</p>
-      </div>
-      ${periodNav('week', 'Previous week', 'Next week')}
-    </div>
-    <div class="week">${cols}</div>
-    <p class="empty-hint">Click a day number to open that day's page.</p>
-    ${blocksSection('week', dkey(start))}`;
-}
-
-function renderDay() {
-  const d = state.cursor;
-  const k = dkey(d);
-  const day = ensureDay(k);
-  remember('day', k);
-  const weekday = d.toLocaleDateString(undefined, { weekday: 'long' });
-  const habitList = habits();
-
-  const rows = day.top.map((item, i) => `<div class="three-row ${item.done ? 'done' : ''}">
-      <input type="checkbox" data-check="days.${k}.top.${i}.done" ${item.done ? 'checked' : ''} aria-label="Done">
-      <input type="text" data-bind="days.${k}.top.${i}.text" value="${esc(item.text || '')}" placeholder="${i === 0 ? 'First thing' : i === 1 ? 'Second thing' : 'Third thing'}">
-    </div>`).join('');
-
-  const habitRows = habitList.length
-    ? habitList.map((h) => `<label class="habit-row">
-        <input type="checkbox" data-habit="${h.id}" data-date="${k}" ${h.checks && h.checks[k] ? 'checked' : ''}>
-        <span>${esc(h.name)}</span>
-      </label>`).join('')
-    : '<p class="empty-hint">No habits yet. Add them on the Habits tab.</p>';
-
-  els.view.innerHTML = `
-    <div class="day-head">
-      <div>
-        <h2>${weekday}, ${d.getDate()} ${MONTHS[d.getMonth()]}</h2>
-        <p class="page-sub">Day ${dayOfYear(d)} of ${d.getFullYear() % 4 === 0 ? 366 : 365} · Week ${isoWeek(d)} · ${d.getFullYear()}</p>
-      </div>
-      ${periodNav('day', 'Previous day', 'Next day')}
-    </div>
-    <div class="day-grid">
-      <div class="stack">
-        <section class="card">
-          <h3 class="card-title">Three things for today</h3>
-          <div class="three">${rows}</div>
-        </section>
-        <section class="card">
-          <h3 class="card-title">Journal</h3>
-          <p class="prompt">${esc(journalPrompt(k))}</p>
-          <textarea class="lined" data-bind="days.${k}.journal.text" placeholder="Write freely">${esc(day.journal.text || '')}</textarea>
-          <div class="mood-row">
-            <span class="mood-label">Mood</span>
-            ${MOODS.map(([v, label]) => `<button type="button" class="mood ${day.journal.mood === v ? 'on' : ''}" data-mood="${v}" data-date="${k}">${label}</button>`).join('')}
-          </div>
-          <label class="evening">
-            <span>Evening, one line</span>
-            <textarea class="lined small" data-bind="days.${k}.evening" placeholder="Before you close the day">${esc(day.evening || '')}</textarea>
-          </label>
-        </section>
-        <section class="card">
-          <h3 class="card-title">Notes</h3>
-          <textarea class="lined" data-bind="days.${k}.notes" placeholder="Write the day out">${esc(day.notes || '')}</textarea>
-        </section>
-      </div>
-      <div class="stack">
-        <section class="card">
-          <h3 class="card-title">Habits</h3>
-          <div class="habit-list">${habitRows}</div>
-        </section>
-        <section class="card">
-          <h3 class="card-title">One good thing</h3>
-          <input class="single-line" type="text" data-bind="days.${k}.gratitude" value="${esc(day.gratitude || '')}" placeholder="Something worth remembering">
-        </section>
-      </div>
-    </div>
-    ${blocksSection('day', k)}`;
-}
-
-
-function journalListHTML(entries) {
-  if (!entries.length) {
-    return '<p class="empty-hint">Nothing written yet. Open a day and write in its Journal card.</p>';
-  }
-  return entries.map((e) => {
-    const d = fromKey(e.k);
-    const label = d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
-    const body = e.text || e.evening;
-    return `<section class="card jentry" data-goto="day" data-key="${e.k}">
-      <div class="jentry-head">
-        <span class="jdate">${esc(label)}</span>
-        ${e.mood ? `<span class="jmood">${esc(e.mood)}</span>` : ''}
-      </div>
-      <p class="jtext">${esc(body.slice(0, 360))}${body.length > 360 ? '…' : ''}</p>
-    </section>`;
-  }).join('');
-}
-
-function renderJournal() {
-  const entries = journalEntries();
-  const streak = journalStreak();
-  els.view.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h2>Journal</h2>
-        <p class="page-sub">${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}${streak ? ` · ${streak} day${streak === 1 ? '' : 's'} in a row` : ''}</p>
-      </div>
-    </div>
-    <div class="add-row" style="margin:0 0 18px">
-      <input type="text" data-journal-search placeholder="Search your journal" />
-    </div>
-    <div id="journal-list" class="stack">${journalListHTML(entries)}</div>`;
-}
-
-function renderHabits() {
-  const d = state.cursor;
-  const y = d.getFullYear();
-  const m = d.getMonth();
-  const key = `${y}-${pad(m + 1)}`;
-  const total = daysInMonth(y, m);
-  const habitList = habits();
-
-  const head = Array.from({ length: total }, (_, i) => {
-    const day = i + 1;
-    const dow = new Date(y, m, day).getDay();
-    return `<th class="${dow === 0 || dow === 6 ? 'weekend' : ''}">${day}</th>`;
-  }).join('');
-
-  const body = habitList.length
-    ? habitList.map((h) => {
-      let done = 0;
-      const cells = Array.from({ length: total }, (_, i) => {
-        const k = `${key}-${pad(i + 1)}`;
-        const on = Boolean(h.checks && h.checks[k]);
-        if (on) done += 1;
-        const dow = new Date(y, m, i + 1).getDay();
-        return `<td><button class="cell ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}">✓</button></td>`;
-      }).join('');
-      return `<tr>
-        <td class="name">${esc(h.name)} <button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></td>
-        ${cells}
-        <td class="count" data-count="${h.id}">${done}</td>
-      </tr>`;
-    }).join('')
-    : '';
-
-  els.view.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h2>Habits</h2>
-        <p class="page-sub">${MONTHS[m]} ${y}</p>
-      </div>
-      ${periodNav('month', 'Previous month', 'Next month')}
-    </div>
-    <section class="card">
-      <div class="add-row" style="margin:0 0 16px">
-        <input type="text" data-add-input="habits" placeholder="Add a habit, like read 10 pages" />
-        <button data-add="habits">Add</button>
-      </div>
-      ${habitList.length
-    ? `<div class="table-wrap"><table class="habit-table">
-          <thead><tr><th class="name"></th>${head}<th class="count"></th></tr></thead>
-          <tbody>${body}</tbody>
-        </table></div>`
-    : '<p class="empty-hint">Add your first habit above. Every day gets a box to tick.</p>'}
-    </section>`;
+    <p class="empty-hint">Editing a template changes every page made from it. A page you add keeps its own answers.</p>`;
 }
 
 function renderNotes() {
@@ -1110,11 +530,138 @@ function renderNotes() {
 
 /* -------------------------------- events --------------------------------- */
 
+let editingTemplateId = null;
+
+function renderFieldRows(fields) {
+  const wrap = document.getElementById('tpl-fields');
+  wrap.innerHTML = fields.map((f, i) => `
+    <div class="field-row" data-key="${esc(f.key)}">
+      <input type="text" class="field-label" value="${esc(f.label || '')}" placeholder="Prompt or label">
+      <select class="field-type">
+        <option value="text" ${f.type === 'text' ? 'selected' : ''}>One line</option>
+        <option value="area" ${f.type === 'area' ? 'selected' : ''}>Writing space</option>
+      </select>
+      <button type="button" class="del" data-remove-field="${i}">×</button>
+    </div>`).join('');
+  wrap.querySelectorAll('[data-remove-field]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rows = collectFieldRows();
+      rows.splice(Number(btn.getAttribute('data-remove-field')), 1);
+      renderFieldRows(rows);
+    });
+  });
+}
+
+function collectFieldRows() {
+  const wrap = document.getElementById('tpl-fields');
+  if (!wrap) return [];
+  return Array.from(wrap.querySelectorAll('.field-row')).map((row) => ({
+    key: row.dataset.key || newFieldKey(),
+    label: row.querySelector('.field-label').value,
+    type: row.querySelector('.field-type').value,
+  }));
+}
+
+function openTemplateEditor(id) {
+  const tpl = id ? templateById(id) : null;
+  editingTemplateId = tpl ? tpl.id : null;
+  state.picker = { mode: 'editor' };
+  pickerEls.title.textContent = tpl ? 'Edit template' : 'New template';
+  const fields = tpl && tpl.fields.length
+    ? tpl.fields.map((f) => ({ ...f }))
+    : [{ key: newFieldKey(), label: 'What is this page for?', type: 'text' }];
+  pickerEls.body.innerHTML = `
+    <div class="editor">
+      <label class="bfield"><span>Name</span>
+        <input id="tpl-name" class="single-line" type="text" value="${esc(tpl ? tpl.name : '')}" placeholder="Weekly review">
+      </label>
+      <label class="bfield"><span>Where it can be added</span>
+        <select id="tpl-where" class="select">
+          <option value="day" ${tpl && tpl.where === 'day' ? 'selected' : ''}>Day pages</option>
+          <option value="week" ${tpl && tpl.where === 'week' ? 'selected' : ''}>Week pages</option>
+          <option value="month" ${tpl && tpl.where === 'month' ? 'selected' : ''}>Month pages</option>
+        </select>
+      </label>
+      <div class="bfield">
+        <span>Prompts</span>
+        <div id="tpl-fields"></div>
+        <button class="mini-btn" type="button" id="tpl-add-field">Add a prompt</button>
+      </div>
+      <button class="btn-primary" type="button" id="tpl-save">Save template</button>
+    </div>`;
+  renderFieldRows(fields);
+  document.getElementById('tpl-add-field').addEventListener('click', () => {
+    const rows = collectFieldRows();
+    rows.push({ key: newFieldKey(), label: '', type: 'text' });
+    renderFieldRows(rows);
+  });
+  document.getElementById('tpl-save').addEventListener('click', saveTemplate);
+  pickerEls.sheet.classList.remove('hidden');
+}
+
+function saveTemplate() {
+  const name = document.getElementById('tpl-name').value.trim() || 'Untitled page';
+  const where = document.getElementById('tpl-where').value;
+  const fields = collectFieldRows()
+    .map((f) => ({ key: f.key, label: f.label.trim(), type: f.type }))
+    .filter((f) => f.label);
+  if (!fields.length) {
+    window.alert('Add at least one prompt so the page has something on it.');
+    return;
+  }
+  if (editingTemplateId) {
+    const tpl = templateById(editingTemplateId);
+    if (tpl) {
+      tpl.name = name;
+      tpl.where = where;
+      tpl.fields = fields;
+      tpl.builtin = tpl.builtin;
+    }
+  } else {
+    templates().push({ id: `tpl-${newId()}`, name, where, fields, builtin: false });
+  }
+  touch();
+  closePicker();
+  route();
+}
+
+function copyTemplate(id) {
+  const tpl = templateById(id);
+  if (!tpl) return;
+  templates().push({
+    id: `tpl-${newId()}`,
+    name: `${tpl.name} copy`,
+    where: tpl.where,
+    fields: tpl.fields.map((f) => ({ ...f })),
+    builtin: false,
+  });
+  touch();
+  route();
+}
+
+function deleteTemplate(id) {
+  const tpl = templateById(id);
+  if (!tpl) return;
+  const used = templateUsage(id);
+  const message = used
+    ? `Delete "${tpl.name}"? ${used} page${used === 1 ? '' : 's'} made from it will be removed too.`
+    : `Delete "${tpl.name}"?`;
+  if (!window.confirm(message)) return;
+  state.doc.templates = templates().filter((t) => t.id !== id);
+  ['days', 'weeks', 'months'].forEach((bucket) => {
+    Object.values(state.doc[bucket] || {}).forEach((entry) => {
+      if (Array.isArray(entry.blocks)) entry.blocks = entry.blocks.filter((b) => b.tplId !== id);
+    });
+  });
+  touch();
+  route();
+}
+
 function openPickerSheet(where, key) {
   state.picker = { where, key };
   pickerEls.title.textContent = where === 'day' ? 'Add to this day'
     : where === 'week' ? 'Add to this week' : 'Add to this month';
-  const list = TEMPLATES.filter((t) => t.where === where);
+  const list = templates().filter((t) => t.where === where);
   pickerEls.body.innerHTML = list.map((t) => `<button class="tpl-option" data-template="${t.id}">
       <strong>${esc(t.name)}</strong>
       <span>${esc(t.blurb)}</span>
@@ -1191,7 +738,7 @@ function addToList(path, value) {
 }
 
 function onClick(e) {
-  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood]');
+  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-new-template],[data-edit-template],[data-copy-template],[data-delete-template]');
   if (!target) return;
 
   if (target.hasAttribute('data-habit') && target.tagName !== 'INPUT') {
@@ -1267,6 +814,11 @@ function onClick(e) {
     openPickerSheet(openPicker, target.getAttribute('data-key'));
     return;
   }
+
+  if (target.hasAttribute('data-new-template')) { openTemplateEditor(null); return; }
+  if (target.hasAttribute('data-edit-template')) { openTemplateEditor(target.getAttribute('data-edit-template')); return; }
+  if (target.hasAttribute('data-copy-template')) { copyTemplate(target.getAttribute('data-copy-template')); return; }
+  if (target.hasAttribute('data-delete-template')) { deleteTemplate(target.getAttribute('data-delete-template')); return; }
 
   const tplInsert = target.getAttribute('data-template-insert');
   if (tplInsert) {
