@@ -67,6 +67,7 @@
     <div id="account-menu" class="account-menu hidden">
       <div class="account-email" id="account-email"></div>
       <button id="export-btn" class="ghost wide" type="button">Export my data</button>
+      <button id="pdf-btn" class="ghost wide" type="button">Download planner as PDF</button>
       <label class="ghost wide file-btn" for="import-file">Import a backup</label>
       <input id="import-file" type="file" accept="application/json,.json" hidden />
       <button id="signout" class="ghost wide" type="button">Sign out</button>
@@ -87,6 +88,8 @@
   </div>
 </div>
 
+<script src="/vendor/pdf-lib.min.js"></script>
+<script src="/planner-pdf.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

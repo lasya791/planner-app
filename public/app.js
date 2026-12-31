@@ -658,6 +658,37 @@ function exportData() {
   }
 }
 
+async function downloadPdf() {
+  const btn = document.getElementById('pdf-btn');
+  const label = btn.textContent;
+  if (!window.buildPlannerPdf) {
+    window.alert('The PDF builder did not load. Reload the page and try again.');
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'Building the PDF…';
+  try {
+    const bytes = await window.buildPlannerPdf(state.doc, {
+      year: new Date().getFullYear(),
+      owner: state.email,
+    });
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `planner-${new Date().getFullYear()}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  } catch (err) {
+    window.alert('Could not build the PDF just now. ' + (err && err.message ? err.message : ''));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
 async function importData(event) {
   const input = event.target;
   const file = input.files && input.files[0];
@@ -1329,6 +1360,7 @@ function bindShell() {
     applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   });
   document.getElementById('export-btn').addEventListener('click', exportData);
+  document.getElementById('pdf-btn').addEventListener('click', downloadPdf);
   document.getElementById('import-file').addEventListener('change', importData);
 
   document.addEventListener('click', (e) => {
