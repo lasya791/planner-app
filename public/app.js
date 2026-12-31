@@ -1,0 +1,1157 @@
+'use strict';
+
+/* ------------------------------- constants ------------------------------- */
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'];
+const DOW_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DOW_LETTER = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+const els = {
+  auth: document.getElementById('auth'),
+  app: document.getElementById('app'),
+  view: document.getElementById('view'),
+  tabs: document.getElementById('tabs'),
+  save: document.getElementById('save-state'),
+  banner: document.getElementById('banner'),
+  brandYear: document.getElementById('brand-year'),
+  accountBtn: document.getElementById('account-btn'),
+  accountMenu: document.getElementById('account-menu'),
+  accountEmail: document.getElementById('account-email'),
+};
+
+const pickerEls = {
+  sheet: document.getElementById('picker'),
+  title: document.getElementById('picker-title'),
+  body: document.getElementById('picker-body'),
+  close: document.getElementById('picker-close'),
+};
+
+const state = {
+  email: null,
+  doc: null,
+  view: 'day',
+  cursor: new Date(),
+  dirty: false,
+  inflight: false,
+  saveTimer: null,
+  retryTimer: null,
+  picker: null,
+};
+
+/* --------------------------------- dates --------------------------------- */
+
+function pad(n) { return String(n).padStart(2, '0'); }
+function dkey(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function mkey(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; }
+function fromKey(k) {
+  const parts = String(k || '').split('-').map(Number);
+  return new Date(parts[0] || new Date().getFullYear(), (parts[1] || 1) - 1, parts[2] || 1);
+}
+function addDays(d, n) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() + n);
+  return x;
+}
+function addMonths(d, n) { return new Date(d.getFullYear(), d.getMonth() + n, 1); }
+function startOfWeek(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dow = (x.getDay() + 6) % 7;
+  x.setDate(x.getDate() - dow);
+  return x;
+}
+function daysInMonth(y, m) { return new Date(y, m + 1, 0).getDate(); }
+function todayKey() { return dkey(new Date()); }
+function dayOfYear(d) {
+  const start = new Date(d.getFullYear(), 0, 1);
+  return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - start) / 86400000) + 1;
+}
+function isoWeek(d) {
+  const t = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const day = (t.getDay() + 6) % 7;
+  t.setDate(t.getDate() - day + 3);
+  const first = new Date(t.getFullYear(), 0, 4);
+  return 1 + Math.round(((t - first) / 86400000 - 3 + ((first.getDay() + 6) % 7)) / 7);
+}
+
+/* -------------------------------- helpers -------------------------------- */
+
+function esc(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getPath(obj, path) {
+  const parts = String(path).split('.');
+  let cur = obj;
+  for (const p of parts) {
+    if (cur == null || typeof cur !== 'object') return undefined;
+    cur = cur[p];
+  }
+  return cur;
+}
+
+function setPath(obj, path, value) {
+  const parts = String(path).split('.');
+  let cur = obj;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const k = parts[i];
+    if (cur[k] == null || typeof cur[k] !== 'object') {
+      cur[k] = /^\d+$/.test(parts[i + 1]) ? [] : {};
+    }
+    cur = cur[k];
+  }
+  cur[parts[parts.length - 1]] = value;
+}
+
+function deletePath(path) {
+  const parts = String(path).split('.');
+  const idx = Number(parts.pop());
+  const parent = getPath(state.doc, parts.join('.'));
+  if (Array.isArray(parent) && Number.isInteger(idx)) parent.splice(idx, 1);
+}
+
+function newId() { return Math.random().toString(36).slice(2, 9); }
+
+/* ---------------------------------- doc ---------------------------------- */
+
+function normaliseDoc(doc) {
+  const d = doc && typeof doc === 'object' ? doc : {};
+  if (!Array.isArray(d.yearGoals)) d.yearGoals = [];
+  if (!d.months || typeof d.months !== 'object') d.months = {};
+  if (!d.days || typeof d.days !== 'object') d.days = {};
+  if (!Array.isArray(d.habits)) d.habits = [];
+  if (!d.weeks || typeof d.weeks !== 'object') d.weeks = {};
+  if (typeof d.notes !== 'string') d.notes = '';
+  d.habits.forEach((h) => {
+    if (!h.id) h.id = newId();
+    if (!h.checks || typeof h.checks !== 'object') h.checks = {};
+  });
+  return d;
+}
+
+function ensureMonth(key) {
+  if (!state.doc.months[key]) state.doc.months[key] = { focus: '', goals: [], notes: '' };
+  const m = state.doc.months[key];
+  if (!Array.isArray(m.goals)) m.goals = [];
+  return m;
+}
+
+function ensureDay(key) {
+  if (!state.doc.days[key]) state.doc.days[key] = { plan: '', top: [], notes: '', gratitude: '' };
+  const d = state.doc.days[key];
+  if (!Array.isArray(d.top)) d.top = [];
+  while (d.top.length < 3) d.top.push({ text: '', done: false });
+  if (typeof d.plan !== 'string') d.plan = '';
+  if (typeof d.notes !== 'string') d.notes = '';
+  if (typeof d.gratitude !== 'string') d.gratitude = '';
+  if (!Array.isArray(d.blocks)) d.blocks = [];
+  return d;
+}
+
+function habits() { return state.doc.habits; }
+
+
+/* ------------------------------- templates -------------------------------- */
+
+const TEMPLATES = [
+  {
+    id: 'daily',
+    name: 'Daily page',
+    where: 'day',
+    blurb: 'The whole day on one page: what it is for, three things that matter, and how it went.',
+    fields: [
+      { key: 'intention', label: 'Today is about', type: 'text', placeholder: 'one sentence' },
+      { key: 'three', label: 'Three things that matter today', type: 'area', placeholder: '1. ' },
+      { key: 'wentwell', label: 'What went well', type: 'area' },
+      { key: 'change', label: 'What I would change', type: 'area' },
+      { key: 'tomorrow', label: 'Tomorrow starts with', type: 'text' },
+    ],
+  },
+  {
+    id: 'weekly',
+    name: 'Weekly review',
+    where: 'week',
+    blurb: 'Ten quiet minutes to close the week and set up the next one.',
+    fields: [
+      { key: 'wins', label: 'Three wins this week', type: 'area', placeholder: '1. ' },
+      { key: 'worked', label: 'What worked', type: 'area' },
+      { key: 'didnt', label: 'What did not', type: 'area' },
+      { key: 'differently', label: 'One thing to do differently', type: 'text' },
+      { key: 'focus', label: 'Next week is about', type: 'text' },
+      { key: 'energy', label: 'Energy: what gave it, what took it', type: 'area' },
+    ],
+  },
+  {
+    id: 'monthly',
+    name: 'Monthly review',
+    where: 'month',
+    blurb: 'Look back at the month before you plan the next one.',
+    fields: [
+      { key: 'wins', label: 'Wins worth remembering', type: 'area' },
+      { key: 'drained', label: 'What drained me', type: 'area' },
+      { key: 'learned', label: 'What I learned', type: 'area' },
+      { key: 'habits', label: 'Habits that helped', type: 'area' },
+      { key: 'focus', label: 'Next month is about', type: 'text' },
+    ],
+  },
+  {
+    id: 'goals',
+    name: 'Goal setting',
+    where: 'month',
+    blurb: 'One goal, broken down until the first step is obvious.',
+    fields: [
+      { key: 'goal', label: 'The goal', type: 'text' },
+      { key: 'why', label: 'Why it matters', type: 'area' },
+      { key: 'first', label: 'First small step', type: 'text' },
+      { key: 'when', label: 'Done by', type: 'text', placeholder: 'a date' },
+      { key: 'obstacle', label: 'What could get in the way, and the plan', type: 'area' },
+      { key: 'know', label: 'How I will know it is done', type: 'area' },
+    ],
+  },
+  {
+    id: 'habits',
+    name: 'Habit tracker',
+    where: 'week',
+    blurb: 'A week of ticks for the habits you are building, and an honest look at what got in the way.',
+    fields: [
+      { key: 'rows', label: '', type: 'rows', columns: [
+        { label: 'Habit', type: 'text', width: '2.4fr' },
+        { label: 'M', type: 'check' }, { label: 'T', type: 'check' }, { label: 'W', type: 'check' },
+        { label: 'T', type: 'check' }, { label: 'F', type: 'check' }, { label: 'S', type: 'check' },
+        { label: 'S', type: 'check' },
+      ] },
+      { key: 'stuck', label: 'What made them stick', type: 'area' },
+      { key: 'slipped', label: 'What got in the way', type: 'area' },
+    ],
+  },
+  {
+    id: 'study',
+    name: 'Study and assignment tracker',
+    where: 'day',
+    blurb: 'Every piece of work, its subject, when it is due, and whether it is actually done.',
+    fields: [
+      { key: 'rows', label: '', type: 'rows', columns: [
+        { label: 'Assignment', type: 'text', width: '2.4fr' },
+        { label: 'Subject', type: 'text' },
+        { label: 'Due', type: 'text', width: '0.9fr' },
+        { label: 'Done', type: 'check' },
+      ] },
+      { key: 'plan', label: 'Study plan for today', type: 'area', placeholder: 'What, in what order, for how long' },
+    ],
+  },
+  {
+    id: 'notes',
+    name: 'Notes page',
+    where: 'day',
+    blurb: 'A clean lined page for a lecture, a chapter or a meeting.',
+    fields: [
+      { key: 'topic', label: 'Topic', type: 'text' },
+      { key: 'notes', label: '', type: 'area', placeholder: 'Notes' },
+      { key: 'follow', label: 'Follow up', type: 'area' },
+    ],
+  },
+  {
+    id: 'blank',
+    name: 'Blank page',
+    where: 'day',
+    blurb: 'A title and a lined page. Nothing else.',
+    fields: [
+      { key: 'title', label: 'Title', type: 'text' },
+      { key: 'body', label: '', type: 'area' },
+    ],
+  },
+];
+
+function blockStore(where, key) {
+  if (where === 'day') return ensureDay(key);
+  if (where === 'week') {
+    if (!state.doc.weeks[key]) state.doc.weeks[key] = {};
+    const w = state.doc.weeks[key];
+    if (!Array.isArray(w.blocks)) w.blocks = [];
+    return w;
+  }
+  const m = ensureMonth(key);
+  if (!Array.isArray(m.blocks)) m.blocks = [];
+  return m;
+}
+
+function blocksBase(where, key) {
+  if (where === 'day') return `days.${key}.blocks`;
+  if (where === 'week') return `weeks.${key}.blocks`;
+  return `months.${key}.blocks`;
+}
+
+function insertBlock(templateId, where, key) {
+  const tpl = TEMPLATES.find((t) => t.id === templateId);
+  if (!tpl) return;
+  const store = blockStore(where, key);
+  const fields = {};
+  tpl.fields.forEach((f) => {
+    if (f.type === 'rows') fields[f.key] = Array.from({ length: 3 }, () => f.columns.map(() => ''));
+    else if (f.type === 'check') fields[f.key] = false;
+    else fields[f.key] = '';
+  });
+  store.blocks.push({ id: newId(), t: tpl.id, title: tpl.name, fields });
+  touch();
+}
+
+function blockHTML(block, basePath, index) {
+  const tpl = TEMPLATES.find((t) => t.id === block.t);
+  if (!tpl) return '';
+  const p = `${basePath}.${index}`;
+  const fields = tpl.fields.map((f) => {
+    const fieldPath = `${p}.fields.${f.key}`;
+    const value = block.fields ? block.fields[f.key] : '';
+    if (f.type === 'area') {
+      return `<div class="bfield">
+        ${f.label ? `<span>${esc(f.label)}</span>` : ''}
+        <textarea class="lined small" data-bind="${fieldPath}" placeholder="${esc(f.placeholder || '')}">${esc(value || '')}</textarea>
+      </div>`;
+    }
+    if (f.type === 'rows') {
+      const rows = Array.isArray(value) ? value : [];
+      const cols = f.columns.map((c) => c.width || '1fr').join(' ');
+      const head = f.columns.map((c) => `<span>${esc(c.label)}</span>`).join('');
+      const body = rows.map((row, ri) => {
+        const cells = f.columns.map((c, ci) => (c.type === 'check'
+          ? `<input type="checkbox" data-bind="${fieldPath}.${ri}.${ci}" ${row && row[ci] ? 'checked' : ''} aria-label="${esc(c.label)}">`
+          : `<input type="text" data-bind="${fieldPath}.${ri}.${ci}" value="${esc(row ? row[ci] : '')}" placeholder="${esc(c.placeholder || '')}">`)).join('');
+        return `<div class="tpl-row" style="grid-template-columns:${cols} 22px">${cells}<button class="del" data-del-row="${fieldPath}.${ri}" title="Remove row">×</button></div>`;
+      }).join('');
+      return `<div class="bfield">
+        ${f.label ? `<span>${esc(f.label)}</span>` : ''}
+        <div class="tpl-rows">
+          <div class="tpl-row tpl-head" style="grid-template-columns:${cols} 22px">${head}<span></span></div>
+          ${body}
+        </div>
+        <button class="mini-btn" data-add-row="${fieldPath}">Add row</button>
+      </div>`;
+    }
+    return `<div class="bfield">
+      ${f.label ? `<span>${esc(f.label)}</span>` : ''}
+      <input class="single-line" type="text" data-bind="${fieldPath}" value="${esc(value || '')}" placeholder="${esc(f.placeholder || '')}">
+    </div>`;
+  }).join('');
+
+  return `<section class="card block">
+    <div class="block-head">
+      <h3 class="card-title">${esc(block.title || tpl.name)}</h3>
+      <button class="del block-del" data-del-block="${p}" title="Remove this page">×</button>
+    </div>
+    ${fields}
+  </section>`;
+}
+
+function blocksSection(where, key) {
+  const store = blockStore(where, key);
+  const base = blocksBase(where, key);
+  const list = Array.isArray(store.blocks) ? store.blocks : [];
+  const label = where === 'day' ? 'day' : where === 'week' ? 'week' : 'month';
+  return `<div class="blocks">
+    ${list.map((b, i) => blockHTML(b, base, i)).join('')}
+    <button class="add-page" data-open-picker="${where}" data-key="${key}">+ Add a template page to this ${label}</button>
+  </div>`;
+}
+
+function renderTemplates() {
+  const cards = TEMPLATES.map((t) => {
+    const targetKey = t.where === 'day' ? todayKey()
+      : t.where === 'week' ? dkey(startOfWeek(new Date())) : mkey(new Date());
+    const whereLabel = t.where === 'day' ? 'today' : t.where === 'week' ? 'this week' : 'this month';
+    const prompts = t.fields.filter((f) => f.label).map((f) => f.label);
+    return `<section class="card tpl-card">
+      <h3 class="card-title">${esc(t.name)}</h3>
+      <p class="tpl-blurb">${esc(t.blurb)}</p>
+      <ul class="tpl-prompts">${prompts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      <button class="mini-btn" data-template-insert="${t.id}" data-target="${targetKey}">Add to ${whereLabel}</button>
+    </section>`;
+  }).join('');
+
+  els.view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>Templates</h2>
+        <p class="page-sub">Pages you can drop into any day, week or month</p>
+      </div>
+    </div>
+    <div class="tpl-grid">${cards}</div>
+    <p class="empty-hint">A page you add stays on that day or week. Open it again any time and it is exactly as you left it.</p>`;
+}
+
+function dayHasContent(key) {
+  const d = state.doc.days[key];
+  if (d) {
+    if ((d.notes || '').trim() || (d.plan || '').trim() || (d.gratitude || '').trim()) return true;
+    if (Array.isArray(d.top) && d.top.some((t) => t && (t.text || '').trim())) return true;
+  }
+  return state.doc.habits.some((h) => h.checks && h.checks[key]);
+}
+
+function dayPreview(key) {
+  const d = state.doc.days[key];
+  if (!d) return '';
+  return (d.plan || '').trim() || (d.notes || '').trim();
+}
+
+/* --------------------------------- saving -------------------------------- */
+
+function setSave(mode) {
+  els.save.dataset.state = mode;
+  els.save.textContent = mode === 'saved' ? 'Saved'
+    : mode === 'saving' ? 'Saving…'
+      : 'Not saved, retrying';
+}
+
+function mirror() {
+  try {
+    localStorage.setItem('planner:doc', JSON.stringify({ email: state.email, at: Date.now(), doc: state.doc }));
+  } catch (err) { /* storage full or blocked - the server copy still has it */ }
+}
+
+function readMirror() {
+  try {
+    const raw = localStorage.getItem('planner:doc');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.doc ? parsed : null;
+  } catch (err) { return null; }
+}
+
+function touch() {
+  state.dirty = true;
+  setSave('saving');
+  clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(() => flush(), 700);
+}
+
+async function flush(keepalive) {
+  clearTimeout(state.saveTimer);
+  if (!state.dirty || state.inflight || !state.doc) return;
+  state.inflight = true;
+  setSave('saving');
+  try {
+    const res = await fetch('/api/doc', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      keepalive: Boolean(keepalive),
+      body: JSON.stringify({ doc: state.doc }),
+    });
+    if (!res.ok) throw new Error('save failed');
+    state.dirty = false;
+    setSave('saved');
+    mirror();
+  } catch (err) {
+    setSave('error');
+    clearTimeout(state.retryTimer);
+    state.retryTimer = setTimeout(() => flush(), 4000);
+  } finally {
+    state.inflight = false;
+    if (state.dirty) {
+      clearTimeout(state.saveTimer);
+      state.saveTimer = setTimeout(() => flush(), 700);
+    }
+  }
+}
+
+/* ---------------------------------- api ---------------------------------- */
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    credentials: 'same-origin',
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch (err) { data = null; }
+  if (!res.ok) {
+    const error = new Error((data && data.error) || 'Something went wrong.');
+    error.status = res.status;
+    throw error;
+  }
+  return data;
+}
+
+/* ---------------------------------- auth --------------------------------- */
+
+let authMode = 'login';
+
+function bindAuth() {
+  document.querySelectorAll('[data-auth-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      authMode = btn.dataset.authMode;
+      document.querySelectorAll('[data-auth-mode]').forEach((b) => b.classList.toggle('is-on', b === btn));
+      const pw = document.getElementById('auth-password');
+      pw.autocomplete = authMode === 'signup' ? 'new-password' : 'current-password';
+      document.getElementById('auth-submit').textContent = authMode === 'signup' ? 'Create account' : 'Sign in';
+      document.getElementById('auth-error').hidden = true;
+    });
+  });
+  document.getElementById('auth-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('auth-email').value.trim();
+    const password = document.getElementById('auth-password').value;
+    const errorEl = document.getElementById('auth-error');
+    const submit = document.getElementById('auth-submit');
+    errorEl.hidden = true;
+    submit.disabled = true;
+    submit.textContent = authMode === 'signup' ? 'Creating…' : 'Signing in…';
+    try {
+      await api('POST', authMode === 'signup' ? '/api/signup' : '/api/login', { email, password });
+      state.email = email.toLowerCase();
+      document.getElementById('auth-password').value = '';
+      await openPlanner();
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.hidden = false;
+      submit.disabled = false;
+      submit.textContent = authMode === 'signup' ? 'Create account' : 'Sign in';
+    }
+  });
+}
+
+function showAuth() {
+  els.app.classList.add('hidden');
+  els.auth.classList.remove('hidden');
+}
+
+function showBanner(text) {
+  els.banner.textContent = text;
+  els.banner.classList.remove('hidden');
+}
+function hideBanner() { els.banner.classList.add('hidden'); }
+
+async function openPlanner() {
+  let doc = null;
+  try {
+    const result = await api('GET', '/api/doc');
+    doc = result.doc;
+    hideBanner();
+  } catch (err) {
+    const cached = readMirror();
+    if (cached && cached.email === state.email) {
+      doc = cached.doc;
+      showBanner('Showing the copy saved on this device. Changes will sync when the connection is back.');
+    } else {
+      showAuth();
+      return;
+    }
+  }
+  state.doc = normaliseDoc(doc);
+  mirror();
+  els.auth.classList.add('hidden');
+  els.app.classList.remove('hidden');
+  els.accountEmail.textContent = state.email;
+  if (!location.hash) {
+    location.hash = `#/day/${todayKey()}`;
+  } else {
+    route();
+  }
+}
+
+async function signOut() {
+  try { await flush(); } catch (err) { /* ignore */ }
+  try { await api('POST', '/api/logout'); } catch (err) { /* ignore */ }
+  state.doc = null;
+  state.email = null;
+  els.accountMenu.classList.add('hidden');
+  showAuth();
+}
+
+/* -------------------------------- routing -------------------------------- */
+
+const VIEWS = ['year', 'month', 'week', 'day', 'habits', 'notes', 'templates'];
+
+function keyFor(view, cursor) {
+  if (view === 'year') return String(cursor.getFullYear());
+  if (view === 'month' || view === 'habits') return mkey(cursor);
+  if (view === 'week' || view === 'day') return dkey(cursor);
+  return '';
+}
+
+function nav(view, key) {
+  const target = `#/${view}${key ? `/${key}` : ''}`;
+  if (location.hash === target) route();
+  else location.hash = target;
+}
+
+function route() {
+  const raw = decodeURIComponent(String(location.hash || '').replace(/^#\/?/, ''));
+  const parts = raw.split('/').filter(Boolean);
+  const view = VIEWS.includes(parts[0]) ? parts[0] : 'day';
+  const key = parts[1] || '';
+  state.view = view;
+
+  if (view === 'day' || view === 'week') {
+    state.cursor = key ? fromKey(key) : new Date();
+  } else if (view === 'month' || view === 'habits') {
+    state.cursor = key ? fromKey(`${key}-01`) : new Date();
+  } else if (view === 'year') {
+    state.cursor = key ? new Date(Number(key), 0, 1) : new Date();
+  } else {
+    state.cursor = new Date();
+  }
+
+  Array.from(els.tabs.children).forEach((a) => {
+    a.classList.toggle('is-on', a.dataset.tab === view);
+  });
+  els.brandYear.textContent = state.cursor.getFullYear();
+
+  if (view === 'year') renderYear();
+  else if (view === 'month') renderMonth();
+  else if (view === 'week') renderWeek();
+  else if (view === 'day') renderDay();
+  else if (view === 'habits') renderHabits();
+  else if (view === 'templates') renderTemplates();
+  else renderNotes();
+
+  window.scrollTo({ top: 0 });
+}
+
+/* ------------------------------- fragments ------------------------------- */
+
+function goalRow(listPath, index, goal) {
+  const textPath = `${listPath}.${index}.text`;
+  const donePath = `${listPath}.${index}.done`;
+  return `<div class="goal ${goal.done ? 'done' : ''}">
+    <input type="checkbox" data-check="${donePath}" ${goal.done ? 'checked' : ''} aria-label="Done">
+    <input type="text" data-bind="${textPath}" value="${esc(goal.text || '')}" placeholder="Write it down">
+    <button class="del" data-del="${listPath}.${index}" title="Remove" aria-label="Remove">×</button>
+  </div>`;
+}
+
+function goalsBlock(listPath, list, placeholder) {
+  return `<div class="goals">${list.map((g, i) => goalRow(listPath, i, g)).join('')}</div>
+    <div class="add-row">
+      <input type="text" data-add-input="${listPath}" placeholder="${esc(placeholder)}" />
+      <button data-add="${listPath}">Add</button>
+    </div>`;
+}
+
+function periodNav(unit, back, forward) {
+  return `<div class="period-nav">
+    <button data-step="-1" data-unit="${unit}" title="${esc(back)}">‹</button>
+    <button data-step="1" data-unit="${unit}" title="${esc(forward)}">›</button>
+  </div>`;
+}
+
+/* --------------------------------- views --------------------------------- */
+
+function renderYear() {
+  const y = state.cursor.getFullYear();
+  const goals = state.doc.yearGoals;
+
+  const minis = MONTHS.map((name, mi) => {
+    const first = new Date(y, mi, 1);
+    const startPad = (first.getDay() + 6) % 7;
+    const total = daysInMonth(y, mi);
+    let cells = '';
+    for (let i = 0; i < startPad; i += 1) cells += '<span class="mini-day is-out"></span>';
+    for (let day = 1; day <= total; day += 1) {
+      const k = `${y}-${pad(mi + 1)}-${pad(day)}`;
+      const cls = ['mini-day'];
+      if (dayHasContent(k)) cls.push('has');
+      if (k === todayKey()) cls.push('is-today');
+      cells += `<button class="${cls.join(' ')}" data-goto="day" data-key="${k}">${day}</button>`;
+    }
+    return `<div class="mini">
+      <h4><button data-goto="month" data-key="${y}-${pad(mi + 1)}">${name}</button></h4>
+      <div class="mini-grid">${DOW_LETTER.map((l) => `<div class="mini-dow">${l}</div>`).join('')}${cells}</div>
+    </div>`;
+  }).join('');
+
+  els.view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>${y}</h2>
+        <p class="page-sub">The whole year on one page</p>
+      </div>
+      ${periodNav('year', 'Previous year', 'Next year')}
+    </div>
+    <div class="grid-2">
+      <section class="card">
+        <h3 class="card-title">Goals for the year</h3>
+        ${goalsBlock('yearGoals', goals, 'Add a goal for the year')}
+      </section>
+      <section class="card">
+        <div class="year-grid">${minis}</div>
+      </section>
+    </div>`;
+}
+
+function renderMonth() {
+  const d = state.cursor;
+  const y = d.getFullYear();
+  const m = d.getMonth();
+  const key = `${y}-${pad(m + 1)}`;
+  const month = ensureMonth(key);
+
+  const startPad = (new Date(y, m, 1).getDay() + 6) % 7;
+  const total = daysInMonth(y, m);
+  const prevTotal = daysInMonth(y, m - 1);
+
+  let cells = DOW_SHORT.map((w) => `<div class="cal-head">${w}</div>`).join('');
+  for (let i = 0; i < startPad; i += 1) {
+    cells += `<div class="cal-cell is-out"><span class="num">${prevTotal - startPad + i + 1}</span></div>`;
+  }
+  for (let day = 1; day <= total; day += 1) {
+    const k = `${key}-${pad(day)}`;
+    const preview = dayPreview(k);
+    const has = dayHasContent(k);
+    cells += `<button class="cal-cell ${k === todayKey() ? 'is-today' : ''}" data-goto="day" data-key="${k}">
+      <span class="num">${day}</span>
+      ${preview ? `<span class="preview">${esc(preview)}</span>` : ''}
+      ${has ? '<span class="dot"></span>' : ''}
+    </button>`;
+  }
+  const trailing = (7 - ((startPad + total) % 7)) % 7;
+  for (let i = 1; i <= trailing; i += 1) {
+    cells += `<div class="cal-cell is-out"><span class="num">${i}</span></div>`;
+  }
+
+  els.view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>${MONTHS[m]} ${y}</h2>
+        <p class="page-sub">Month ${m + 1} of 12</p>
+      </div>
+      ${periodNav('month', 'Previous month', 'Next month')}
+    </div>
+    <section class="card" style="margin-bottom:22px">
+      <div class="cal">${cells}</div>
+    </section>
+    <div class="grid-2">
+      <section class="card">
+        <h3 class="card-title">This month</h3>
+        <input class="single-line" type="text" data-bind="months.${key}.focus" value="${esc(month.focus || '')}" placeholder="The one thing this month is about" style="margin-bottom:16px" />
+        ${goalsBlock(`months.${key}.goals`, month.goals, 'Add a goal for this month')}
+      </section>
+      <section class="card">
+        <h3 class="card-title">Notes for the month</h3>
+        <textarea class="lined" data-bind="months.${key}.notes" placeholder="Anything worth keeping for this month">${esc(month.notes || '')}</textarea>
+      </section>
+    </div>
+    ${blocksSection('month', key)}`;
+}
+
+function renderWeek() {
+  const start = startOfWeek(state.cursor);
+  const end = addDays(start, 6);
+  const today = todayKey();
+  const habitList = habits();
+
+  const cols = DOW_SHORT.map((label, i) => {
+    const day = addDays(start, i);
+    const k = dkey(day);
+    const entry = state.doc.days[k] || {};
+    const pips = habitList.map((h) => `<button class="habit-pip ${h.checks && h.checks[k] ? 'on' : ''}" data-habit="${h.id}" data-date="${k}" title="${esc(h.name)}" aria-label="${esc(h.name)}">✓</button>`).join('');
+    return `<div class="week-col ${k === today ? 'is-today' : ''}">
+      <button class="week-day" data-goto="day" data-key="${k}">
+        <span class="dow">${label}</span>
+        <span class="d">${day.getDate()}</span>
+      </button>
+      <textarea data-bind="days.${k}.plan" placeholder="…">${esc(entry.plan || '')}</textarea>
+      ${pips ? `<div class="week-habits">${pips}</div>` : ''}
+    </div>`;
+  }).join('');
+
+  const sameMonth = start.getMonth() === end.getMonth();
+  const label = sameMonth
+    ? `${MONTHS[start.getMonth()]} ${start.getDate()}–${end.getDate()}`
+    : `${MONTHS[start.getMonth()].slice(0, 3)} ${start.getDate()} – ${MONTHS[end.getMonth()].slice(0, 3)} ${end.getDate()}`;
+
+  els.view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>${label}</h2>
+        <p class="page-sub">Week ${isoWeek(start)} · ${start.getFullYear()}</p>
+      </div>
+      ${periodNav('week', 'Previous week', 'Next week')}
+    </div>
+    <div class="week">${cols}</div>
+    <p class="empty-hint">Click a day number to open that day's page.</p>
+    ${blocksSection('week', dkey(start))}`;
+}
+
+function renderDay() {
+  const d = state.cursor;
+  const k = dkey(d);
+  const day = ensureDay(k);
+  const weekday = d.toLocaleDateString(undefined, { weekday: 'long' });
+  const habitList = habits();
+
+  const rows = day.top.map((item, i) => `<div class="three-row ${item.done ? 'done' : ''}">
+      <input type="checkbox" data-check="days.${k}.top.${i}.done" ${item.done ? 'checked' : ''} aria-label="Done">
+      <input type="text" data-bind="days.${k}.top.${i}.text" value="${esc(item.text || '')}" placeholder="${i === 0 ? 'First thing' : i === 1 ? 'Second thing' : 'Third thing'}">
+    </div>`).join('');
+
+  const habitRows = habitList.length
+    ? habitList.map((h) => `<label class="habit-row">
+        <input type="checkbox" data-habit="${h.id}" data-date="${k}" ${h.checks && h.checks[k] ? 'checked' : ''}>
+        <span>${esc(h.name)}</span>
+      </label>`).join('')
+    : '<p class="empty-hint">No habits yet. Add them on the Habits tab.</p>';
+
+  els.view.innerHTML = `
+    <div class="day-head">
+      <div>
+        <h2>${weekday}, ${d.getDate()} ${MONTHS[d.getMonth()]}</h2>
+        <p class="page-sub">Day ${dayOfYear(d)} of ${d.getFullYear() % 4 === 0 ? 366 : 365} · Week ${isoWeek(d)} · ${d.getFullYear()}</p>
+      </div>
+      ${periodNav('day', 'Previous day', 'Next day')}
+    </div>
+    <div class="day-grid">
+      <div class="stack">
+        <section class="card">
+          <h3 class="card-title">Three things for today</h3>
+          <div class="three">${rows}</div>
+        </section>
+        <section class="card">
+          <h3 class="card-title">Notes</h3>
+          <textarea class="lined" data-bind="days.${k}.notes" placeholder="Write the day out">${esc(day.notes || '')}</textarea>
+        </section>
+      </div>
+      <div class="stack">
+        <section class="card">
+          <h3 class="card-title">Habits</h3>
+          <div class="habit-list">${habitRows}</div>
+        </section>
+        <section class="card">
+          <h3 class="card-title">One good thing</h3>
+          <input class="single-line" type="text" data-bind="days.${k}.gratitude" value="${esc(day.gratitude || '')}" placeholder="Something worth remembering">
+        </section>
+      </div>
+    </div>
+    ${blocksSection('day', k)}`;
+}
+
+function renderHabits() {
+  const d = state.cursor;
+  const y = d.getFullYear();
+  const m = d.getMonth();
+  const key = `${y}-${pad(m + 1)}`;
+  const total = daysInMonth(y, m);
+  const habitList = habits();
+
+  const head = Array.from({ length: total }, (_, i) => {
+    const day = i + 1;
+    const dow = new Date(y, m, day).getDay();
+    return `<th class="${dow === 0 || dow === 6 ? 'weekend' : ''}">${day}</th>`;
+  }).join('');
+
+  const body = habitList.length
+    ? habitList.map((h) => {
+      let done = 0;
+      const cells = Array.from({ length: total }, (_, i) => {
+        const k = `${key}-${pad(i + 1)}`;
+        const on = Boolean(h.checks && h.checks[k]);
+        if (on) done += 1;
+        const dow = new Date(y, m, i + 1).getDay();
+        return `<td><button class="cell ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}">✓</button></td>`;
+      }).join('');
+      return `<tr>
+        <td class="name">${esc(h.name)} <button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></td>
+        ${cells}
+        <td class="count" data-count="${h.id}">${done}</td>
+      </tr>`;
+    }).join('')
+    : '';
+
+  els.view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>Habits</h2>
+        <p class="page-sub">${MONTHS[m]} ${y}</p>
+      </div>
+      ${periodNav('month', 'Previous month', 'Next month')}
+    </div>
+    <section class="card">
+      <div class="add-row" style="margin:0 0 16px">
+        <input type="text" data-add-input="habits" placeholder="Add a habit, like read 10 pages" />
+        <button data-add="habits">Add</button>
+      </div>
+      ${habitList.length
+    ? `<div class="table-wrap"><table class="habit-table">
+          <thead><tr><th class="name"></th>${head}<th class="count"></th></tr></thead>
+          <tbody>${body}</tbody>
+        </table></div>`
+    : '<p class="empty-hint">Add your first habit above. Every day gets a box to tick.</p>'}
+    </section>`;
+}
+
+function renderNotes() {
+  els.view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>Notes</h2>
+        <p class="page-sub">One free page for anything without a date</p>
+      </div>
+    </div>
+    <section class="card notes-page">
+      <textarea class="lined" data-bind="notes" placeholder="Lists, ideas, things to remember">${esc(state.doc.notes || '')}</textarea>
+    </section>`;
+}
+
+/* -------------------------------- events --------------------------------- */
+
+function openPickerSheet(where, key) {
+  state.picker = { where, key };
+  pickerEls.title.textContent = where === 'day' ? 'Add to this day'
+    : where === 'week' ? 'Add to this week' : 'Add to this month';
+  const list = TEMPLATES.filter((t) => t.where === where);
+  pickerEls.body.innerHTML = list.map((t) => `<button class="tpl-option" data-template="${t.id}">
+      <strong>${esc(t.name)}</strong>
+      <span>${esc(t.blurb)}</span>
+    </button>`).join('');
+  pickerEls.sheet.classList.remove('hidden');
+}
+
+function closePicker() {
+  pickerEls.sheet.classList.add('hidden');
+  state.picker = null;
+}
+
+function onInput(e) {
+  const el = e.target;
+  if (!el || !el.getAttribute) return;
+
+  const bind = el.getAttribute('data-bind');
+  if (bind) {
+    setPath(state.doc, bind, el.type === 'checkbox' ? el.checked : el.value);
+    if (bind.startsWith('days.')) ensureDay(bind.split('.')[1]);
+    touch();
+    return;
+  }
+
+  const check = el.getAttribute('data-check');
+  if (check) {
+    setPath(state.doc, check, el.checked);
+    if (check.startsWith('days.')) ensureDay(check.split('.')[1]);
+    const row = el.closest('.goal, .three-row');
+    if (row) row.classList.toggle('done', el.checked);
+    touch();
+    return;
+  }
+
+  const habitId = el.getAttribute('data-habit');
+  if (habitId && el.type === 'checkbox') {
+    toggleHabit(habitId, el.getAttribute('data-date'));
+  }
+}
+
+function toggleHabit(habitId, dateKey) {
+  const habit = habits().find((h) => h.id === habitId);
+  if (!habit) return;
+  if (!habit.checks) habit.checks = {};
+  if (habit.checks[dateKey]) delete habit.checks[dateKey];
+  else habit.checks[dateKey] = true;
+  touch();
+
+  const on = Boolean(habit.checks[dateKey]);
+  document.querySelectorAll(`[data-habit="${habitId}"][data-date="${dateKey}"]`).forEach((el) => {
+    if (el.tagName === 'INPUT') el.checked = on;
+    else el.classList.toggle('on', on);
+  });
+
+  const countEl = document.querySelector(`[data-count="${habitId}"]`);
+  if (countEl) countEl.textContent = String(Object.keys(habit.checks).length);
+}
+
+function addToList(path, value) {
+  const list = getPath(state.doc, path);
+  if (!Array.isArray(list)) return;
+  if (path === 'yearGoals') list.push({ text: value, done: false });
+  else if (path.endsWith('.goals')) list.push({ text: value, done: false });
+  else if (path === 'habits') list.push({ id: newId(), name: value, checks: {} });
+}
+
+function onClick(e) {
+  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block]');
+  if (!target) return;
+
+  if (target.hasAttribute('data-habit') && target.tagName !== 'INPUT') {
+    toggleHabit(target.getAttribute('data-habit'), target.getAttribute('data-date'));
+    return;
+  }
+
+  const goto = target.getAttribute('data-goto');
+  if (goto) {
+    nav(goto, target.getAttribute('data-key'));
+    return;
+  }
+
+  const step = target.getAttribute('data-step');
+  if (step) {
+    const unit = target.getAttribute('data-unit');
+    const n = Number(step);
+    let cursor = state.cursor;
+    if (unit === 'day') cursor = addDays(cursor, n);
+    else if (unit === 'week') cursor = addDays(cursor, 7 * n);
+    else if (unit === 'month') cursor = addMonths(cursor, n);
+    else if (unit === 'year') cursor = new Date(cursor.getFullYear() + n, 0, 1);
+    state.cursor = cursor;
+    nav(state.view, keyFor(state.view, cursor));
+    return;
+  }
+
+  const addPath = target.getAttribute('data-add');
+  if (addPath) {
+    const input = document.querySelector(`[data-add-input="${addPath}"]`);
+    const value = input ? input.value.trim() : '';
+    if (!value) { if (input) input.focus(); return; }
+    if (addPath === 'habits') ensureMonth(mkey(state.cursor));
+    addToList(addPath, value);
+    if (input) input.value = '';
+    touch();
+    render();
+    return;
+  }
+
+  const delPath = target.getAttribute('data-del');
+  if (delPath) {
+    deletePath(delPath);
+    touch();
+    render();
+    return;
+  }
+
+  const delHabit = target.getAttribute('data-del-habit');
+  if (delHabit) {
+    const list = habits();
+    const idx = list.findIndex((h) => h.id === delHabit);
+    if (idx >= 0) list.splice(idx, 1);
+    touch();
+    render();
+    return;
+  }
+
+  const openPicker = target.getAttribute('data-open-picker');
+  if (openPicker) {
+    openPickerSheet(openPicker, target.getAttribute('data-key'));
+    return;
+  }
+
+  const tplInsert = target.getAttribute('data-template-insert');
+  if (tplInsert) {
+    const tpl = TEMPLATES.find((t) => t.id === tplInsert);
+    if (tpl) {
+      const key = target.getAttribute('data-target');
+      insertBlock(tpl.id, tpl.where, key);
+      nav(tpl.where, key);
+    }
+    return;
+  }
+
+  const addRow = target.getAttribute('data-add-row');
+  if (addRow) {
+    const rows = getPath(state.doc, addRow);
+    if (Array.isArray(rows)) {
+      let width = rows[0] ? rows[0].length : 0;
+      if (!width) {
+        const block = getPath(state.doc, addRow.replace(/\.fields\.[^.]+$/, ''));
+        const tpl = block && TEMPLATES.find((t) => t.id === block.t);
+        const field = tpl && tpl.fields.find((f) => addRow.endsWith(`.${f.key}`));
+        width = field && field.columns ? field.columns.length : 4;
+      }
+      rows.push(Array.from({ length: width }, () => ''));
+      touch();
+      render();
+    }
+    return;
+  }
+
+  const delRow = target.getAttribute('data-del-row');
+  if (delRow) {
+    const parts = delRow.split('.');
+    const idx = Number(parts.pop());
+    const rows = getPath(state.doc, parts.join('.'));
+    if (Array.isArray(rows) && Number.isInteger(idx)) {
+      rows.splice(idx, 1);
+      touch();
+      render();
+    }
+    return;
+  }
+
+  const delBlock = target.getAttribute('data-del-block');
+  if (delBlock) {
+    deletePath(delBlock);
+    touch();
+    render();
+  }
+}
+
+function bindShell() {
+  els.view.addEventListener('input', onInput);
+  els.view.addEventListener('click', onClick);
+
+  els.tabs.addEventListener('click', (e) => {
+    const link = e.target.closest('a[data-tab]');
+    if (!link) return;
+    e.preventDefault();
+    nav(link.dataset.tab, keyFor(link.dataset.tab, state.cursor));
+  });
+
+  document.getElementById('today-btn').addEventListener('click', () => nav('day', todayKey()));
+
+  els.accountBtn.addEventListener('click', () => {
+    const open = els.accountMenu.classList.toggle('hidden');
+    els.accountBtn.setAttribute('aria-expanded', String(!open));
+  });
+
+  document.getElementById('signout').addEventListener('click', signOut);
+
+  document.addEventListener('click', (e) => {
+    if (!els.accountMenu.contains(e.target) && e.target !== els.accountBtn) {
+      els.accountMenu.classList.add('hidden');
+    }
+  });
+
+  pickerEls.body.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-template]');
+    if (!btn || !state.picker) return;
+    const { where, key } = state.picker;
+    insertBlock(btn.getAttribute('data-template'), where, key);
+    closePicker();
+    nav(where, key);
+  });
+  pickerEls.close.addEventListener('click', closePicker);
+  pickerEls.sheet.addEventListener('click', (e) => {
+    if (e.target === pickerEls.sheet) closePicker();
+  });
+
+  window.addEventListener('hashchange', route);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flush(true);
+  });
+  window.addEventListener('pagehide', () => flush(true));
+  window.addEventListener('beforeunload', () => flush(true));
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      els.accountMenu.classList.add('hidden');
+      closePicker();
+    }
+  });
+}
+
+/* --------------------------------- boot ---------------------------------- */
+
+async function boot() {
+  bindAuth();
+  bindShell();
+  try {
+    const me = await api('GET', '/api/me');
+    state.email = me.email;
+    await openPlanner();
+  } catch (err) {
+    showAuth();
+  }
+}
+
+boot();

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#fbf8f2" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>Planner</title>
+<link rel="stylesheet" href="/styles.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23fbf8f2'/%3E%3Crect x='16' y='14' width='32' height='36' rx='4' fill='none' stroke='%237f8f74' stroke-width='3'/%3E%3Cpath d='M23 14v-4M41 14v-4M16 24h32' stroke='%237f8f74' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+</head>
+<body>
+
+<div id="auth" class="auth hidden">
+  <div class="auth-card">
+    <div class="auth-mark">2027</div>
+    <h1>Your planner</h1>
+    <p class="auth-sub">Sign in and everything you wrote comes back exactly where you left it.</p>
+
+    <div class="auth-tabs" role="tablist">
+      <button class="auth-tab is-on" data-auth-mode="login" type="button">Sign in</button>
+      <button class="auth-tab" data-auth-mode="signup" type="button">Create account</button>
+    </div>
+
+    <form id="auth-form" autocomplete="on">
+      <label class="field">
+        <span>Email</span>
+        <input id="auth-email" name="email" type="email" inputmode="email" autocomplete="email" required placeholder="you@example.com" />
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input id="auth-password" name="password" type="password" autocomplete="current-password" required minlength="8" placeholder="at least 8 characters" />
+      </label>
+      <p id="auth-error" class="auth-error" hidden></p>
+      <button id="auth-submit" class="btn-primary" type="submit">Sign in</button>
+      <p class="auth-note">One account, all your devices. Nothing to install.</p>
+    </form>
+  </div>
+</div>
+
+<div id="app" class="app hidden">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/day" data-goto="today">
+        <span class="brand-year" id="brand-year">2027</span>
+        <span class="brand-word">planner</span>
+      </a>
+
+      <nav class="tabs" id="tabs">
+        <a data-tab="year" href="#/year">Year</a>
+        <a data-tab="month" href="#/month">Month</a>
+        <a data-tab="week" href="#/week">Week</a>
+        <a data-tab="day" href="#/day">Day</a>
+        <a data-tab="habits" href="#/habits">Habits</a>
+        <a data-tab="notes" href="#/notes">Notes</a>
+        <a data-tab="templates" href="#/templates">Templates</a>
+      </nav>
+
+      <div class="topbar-right">
+        <span id="save-state" class="save" data-state="saved">Saved</span>
+        <button id="today-btn" class="ghost" type="button">Today</button>
+        <button id="account-btn" class="ghost account" type="button" aria-expanded="false">Account</button>
+      </div>
+    </div>
+    <div id="account-menu" class="account-menu hidden">
+      <div class="account-email" id="account-email"></div>
+      <button id="signout" class="ghost wide" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner hidden"></div>
+  <main id="view" class="view"></main>
+</div>
+
+<div id="picker" class="sheet hidden">
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h3 id="picker-title">Add a page</h3>
+      <button id="picker-close" class="del" type="button" aria-label="Close">×</button>
+    </div>
+    <div id="picker-body" class="sheet-body"></div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
