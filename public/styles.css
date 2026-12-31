@@ -809,3 +809,42 @@ a { color: inherit; text-decoration: none; }
   .tpl-grid { grid-template-columns: 1fr; }
   .tpl-row { gap: 4px; }
 }
+
+/* -------------------------------- journal ------------------------------- */
+
+.prompt {
+  font-family: var(--serif);
+  font-size: 16px;
+  color: var(--soft);
+  margin: 0 0 10px;
+  font-style: italic;
+}
+
+.mood-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
+.mood-label {
+  font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin-right: 4px;
+}
+.mood {
+  border: 1px solid var(--line);
+  background: transparent;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  color: var(--soft);
+}
+.mood:hover { background: var(--paper-deep); }
+.mood.on { background: var(--accent-wash); border-color: var(--accent); color: var(--accent-ink); }
+
+.evening { display: block; margin-top: 16px; }
+.evening > span {
+  display: block; font-size: 11.5px; letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 5px;
+}
+.evening .lined.small { min-height: 60px; }
+
+.jentry { cursor: pointer; padding: 16px 20px; }
+.jentry:hover { border-color: var(--accent); }
+.jentry-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.jdate { font-family: var(--serif); font-size: 16px; }
+.jmood { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-ink); }
+.jtext { margin: 0; color: var(--soft); font-size: 14.5px; white-space: pre-wrap; }

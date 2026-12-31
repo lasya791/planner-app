@@ -150,11 +150,81 @@ function ensureDay(key) {
   if (typeof d.notes !== 'string') d.notes = '';
   if (typeof d.gratitude !== 'string') d.gratitude = '';
   if (!Array.isArray(d.blocks)) d.blocks = [];
+  if (!d.journal || typeof d.journal !== 'object') d.journal = { text: '', mood: '' };
+  if (typeof d.journal.text !== 'string') d.journal.text = '';
+  if (typeof d.journal.mood !== 'string') d.journal.mood = '';
+  if (typeof d.evening !== 'string') d.evening = '';
   return d;
 }
 
 function habits() { return state.doc.habits; }
 
+
+
+/* -------------------------------- journal --------------------------------- */
+
+const PROMPTS = [
+  'What is one thing you want to remember about today?',
+  'What took up the most space in your head today?',
+  'What did you do today that your future self will thank you for?',
+  'Who did you talk to today, and what stayed with you?',
+  'What felt hard today, and what made it slightly easier?',
+  'What are you looking forward to tomorrow?',
+  'What did you learn today, even a small thing?',
+  'Where did your energy go today?',
+  'What would you tell a friend who had your day?',
+  'What is one thing you are proud of from today?',
+  'What did you avoid today, and why?',
+  'What made you laugh today?',
+  'What is one thing you want to let go of?',
+  'What did today teach you about what you want?',
+  'What was the quietest moment of your day?',
+  'If today had a title, what would it be?',
+  'What is one thing you would do differently?',
+  'What did you notice today that you usually miss?',
+  'What are you carrying into tomorrow?',
+  'What did you say yes to today, and what did you say no to?',
+  'What is one small thing that went right?',
+  'What do you want more of next week?',
+  'What is on your mind right now, before sleep?',
+  'What is something you are quietly looking forward to?',
+];
+
+const MOODS = [['low', 'Low'], ['flat', 'Flat'], ['okay', 'Okay'], ['good', 'Good'], ['great', 'Great']];
+
+function journalPrompt(dateKey) {
+  const d = fromKey(dateKey);
+  const index = (dayOfYear(d) + d.getFullYear()) % PROMPTS.length;
+  return PROMPTS[index];
+}
+
+function journalEntries() {
+  const out = [];
+  Object.keys(state.doc.days).forEach((k) => {
+    const day = state.doc.days[k] || {};
+    const j = day.journal || {};
+    const text = (j.text || '').trim();
+    const evening = (day.evening || '').trim();
+    if (!text && !evening) return;
+    out.push({ k, text, evening, mood: j.mood || '' });
+  });
+  out.sort((a, b) => (a.k < b.k ? 1 : -1));
+  return out;
+}
+
+function journalStreak() {
+  let count = 0;
+  let cursor = new Date();
+  for (;;) {
+    const day = state.doc.days[dkey(cursor)];
+    const text = day && day.journal && day.journal.text ? day.journal.text.trim() : '';
+    if (!text) break;
+    count += 1;
+    cursor = addDays(cursor, -1);
+    if (count > 2000) break;
+  }
+  return count;
+}
 
 /* ------------------------------- templates -------------------------------- */
 
@@ -387,6 +457,8 @@ function dayHasContent(key) {
   const d = state.doc.days[key];
   if (d) {
     if ((d.notes || '').trim() || (d.plan || '').trim() || (d.gratitude || '').trim()) return true;
+    if (d.journal && (d.journal.text || '').trim()) return true;
+    if ((d.evening || '').trim()) return true;
     if (Array.isArray(d.top) && d.top.some((t) => t && (t.text || '').trim())) return true;
   }
   return state.doc.habits.some((h) => h.checks && h.checks[key]);
@@ -566,7 +638,7 @@ async function signOut() {
 
 /* -------------------------------- routing -------------------------------- */
 
-const VIEWS = ['year', 'month', 'week', 'day', 'habits', 'notes', 'templates'];
+const VIEWS = ['year', 'month', 'week', 'day', 'journal', 'habits', 'notes', 'templates'];
 
 function keyFor(view, cursor) {
   if (view === 'year') return String(cursor.getFullYear());
@@ -607,6 +679,7 @@ function route() {
   else if (view === 'month') renderMonth();
   else if (view === 'week') renderWeek();
   else if (view === 'day') renderDay();
+  else if (view === 'journal') renderJournal();
   else if (view === 'habits') renderHabits();
   else if (view === 'templates') renderTemplates();
   else renderNotes();
@@ -813,6 +886,19 @@ function renderDay() {
           <div class="three">${rows}</div>
         </section>
         <section class="card">
+          <h3 class="card-title">Journal</h3>
+          <p class="prompt">${esc(journalPrompt(k))}</p>
+          <textarea class="lined" data-bind="days.${k}.journal.text" placeholder="Write freely">${esc(day.journal.text || '')}</textarea>
+          <div class="mood-row">
+            <span class="mood-label">Mood</span>
+            ${MOODS.map(([v, label]) => `<button type="button" class="mood ${day.journal.mood === v ? 'on' : ''}" data-mood="${v}" data-date="${k}">${label}</button>`).join('')}
+          </div>
+          <label class="evening">
+            <span>Evening, one line</span>
+            <textarea class="lined small" data-bind="days.${k}.evening" placeholder="Before you close the day">${esc(day.evening || '')}</textarea>
+          </label>
+        </section>
+        <section class="card">
           <h3 class="card-title">Notes</h3>
           <textarea class="lined" data-bind="days.${k}.notes" placeholder="Write the day out">${esc(day.notes || '')}</textarea>
         </section>
@@ -829,6 +915,41 @@ function renderDay() {
       </div>
     </div>
     ${blocksSection('day', k)}`;
+}
+
+
+function journalListHTML(entries) {
+  if (!entries.length) {
+    return '<p class="empty-hint">Nothing written yet. Open a day and write in its Journal card.</p>';
+  }
+  return entries.map((e) => {
+    const d = fromKey(e.k);
+    const label = d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+    const body = e.text || e.evening;
+    return `<section class="card jentry" data-goto="day" data-key="${e.k}">
+      <div class="jentry-head">
+        <span class="jdate">${esc(label)}</span>
+        ${e.mood ? `<span class="jmood">${esc(e.mood)}</span>` : ''}
+      </div>
+      <p class="jtext">${esc(body.slice(0, 360))}${body.length > 360 ? '…' : ''}</p>
+    </section>`;
+  }).join('');
+}
+
+function renderJournal() {
+  const entries = journalEntries();
+  const streak = journalStreak();
+  els.view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>Journal</h2>
+        <p class="page-sub">${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}${streak ? ` · ${streak} day${streak === 1 ? '' : 's'} in a row` : ''}</p>
+      </div>
+    </div>
+    <div class="add-row" style="margin:0 0 18px">
+      <input type="text" data-journal-search placeholder="Search your journal" />
+    </div>
+    <div id="journal-list" class="stack">${journalListHTML(entries)}</div>`;
 }
 
 function renderHabits() {
@@ -921,6 +1042,15 @@ function onInput(e) {
   const el = e.target;
   if (!el || !el.getAttribute) return;
 
+  if (el.hasAttribute('data-journal-search')) {
+    const q = el.value.trim().toLowerCase();
+    const filtered = journalEntries().filter((entry) => !q
+      || `${entry.text} ${entry.evening} ${entry.k}`.toLowerCase().includes(q));
+    const list = document.getElementById('journal-list');
+    if (list) list.innerHTML = journalListHTML(filtered);
+    return;
+  }
+
   const bind = el.getAttribute('data-bind');
   if (bind) {
     setPath(state.doc, bind, el.type === 'checkbox' ? el.checked : el.value);
@@ -972,7 +1102,7 @@ function addToList(path, value) {
 }
 
 function onClick(e) {
-  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block]');
+  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood]');
   if (!target) return;
 
   if (target.hasAttribute('data-habit') && target.tagName !== 'INPUT') {
@@ -1028,6 +1158,18 @@ function onClick(e) {
     if (idx >= 0) list.splice(idx, 1);
     touch();
     route();
+    return;
+  }
+
+  const mood = target.getAttribute('data-mood');
+  if (mood) {
+    const key = target.getAttribute('data-date');
+    const day = ensureDay(key);
+    day.journal.mood = day.journal.mood === mood ? '' : mood;
+    document.querySelectorAll(`[data-mood][data-date="${key}"]`).forEach((el) => {
+      el.classList.toggle('on', el.getAttribute('data-mood') === day.journal.mood);
+    });
+    touch();
     return;
   }
 

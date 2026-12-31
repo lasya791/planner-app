@@ -281,6 +281,23 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(publicDir, 'index.html'));
 });
 
+async function purgeTestUsers() {
+  if (process.env.PURGE_TEST_USERS !== '1') return;
+  const doomed = ['smoke@test.com', 'pgtest@example.com'];
+  try {
+    await store.updateJSON(USERS_PATH, (draft) => {
+      if (!draft || !Array.isArray(draft.users)) return { users: [] };
+      const before = draft.users.length;
+      draft.users = draft.users.filter((u) => !doomed.includes(u.email));
+      if (draft.users.length !== before) console.log('purged test accounts');
+      return draft;
+    });
+  } catch (err) {
+    console.error('purge failed', err && err.message);
+  }
+}
+
 app.listen(PORT, () => {
   console.log(`planner listening on ${PORT} (store: ${store.backend})`);
+  purgeTestUsers();
 });
