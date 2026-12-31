@@ -413,7 +413,7 @@ function blockHTML(block, basePath, index) {
     if (f.type === 'area') {
       return `<div class="bfield">
         ${f.label ? `<span>${esc(f.label)}</span>` : ''}
-        <textarea class="lined small" data-bind="${fieldPath}" placeholder="${esc(f.placeholder || '')}">${esc(value || '')}</textarea>
+        <textarea class="lined small grow" data-bind="${fieldPath}" placeholder="${esc(f.placeholder || '')}">${esc(value || '')}</textarea>
       </div>`;
     }
     if (f.type === 'rows') {
@@ -977,13 +977,6 @@ function route() {
   settleTabs();
   els.brandYear.textContent = state.cursor.getFullYear();
 
-  // Leaving the notes while they are open puts the page back to normal, so the
-  // rest of the planner is never left with a frozen screen.
-  if (view !== 'notes' && state.notesExpanded) {
-    state.notesExpanded = false;
-    document.body.classList.remove('notes-expanded');
-  }
-
   if (view === 'year') renderYear();
   else if (view === 'month') renderMonth();
   else if (view === 'week') renderWeek();
@@ -1204,7 +1197,7 @@ function renderDay() {
         <section class="card journal-card">
           <h3 class="card-title">Journal</h3>
           <p class="prompt">${esc(journalPrompt(k))}</p>
-          <textarea class="lined" data-bind="days.${k}.journal.text" placeholder="Write the day out">${esc(day.journal.text || '')}</textarea>
+          <textarea class="lined grow" data-bind="days.${k}.journal.text" placeholder="Write the day out">${esc(day.journal.text || '')}</textarea>
           <div class="mood-row">
             <span class="mood-label">Mood</span>
             ${MOODS.map(([v, label]) => `<button type="button" class="mood ${day.journal.mood === v ? 'on' : ''}" data-mood="${v}" data-date="${k}">${label}</button>`).join('')}
@@ -1645,7 +1638,7 @@ function renderMoney() {
       ${moneyTable('Expenses', m.expenses, 'expenses', 'expenses', key, t.expenses)}
       <section class="card money-wide">
         <div class="card-head-row"><h3 class="card-title">Notes</h3><span class="card-count">${label}</span></div>
-        <textarea class="lined" data-bind="finance.${key}.notes" placeholder="What you want to remember about this month">${esc(m.notes)}</textarea>
+        <textarea class="lined grow" data-bind="finance.${key}.notes" placeholder="What you want to remember about this month">${esc(m.notes)}</textarea>
       </section>
     </div>`;
   relaxSpelling(els.view);
@@ -1766,40 +1759,17 @@ function renderProgress() {
 }
 
 function renderNotes() {
-  const open = state.notesExpanded ? ' is-expanded' : '';
   els.view.innerHTML = `
-    <div class="page-head notes-pagehead">
+    <div class="page-head">
       <div>
         <h2>Notes</h2>
         <p class="page-sub">One free page for anything without a date</p>
       </div>
     </div>
-    <section class="card notes-page${open}" id="notes-card">
-      <div class="notes-head">
-        <span class="notes-hint">Start a line with - for a list</span>
-        <button class="notes-expand" data-notes-expand type="button">${state.notesExpanded ? 'Done' : 'Expand'}</button>
-      </div>
-      <textarea class="lined notes-area" data-bind="notes" placeholder="Lists, ideas, things to remember">${esc(state.doc.notes || '')}</textarea>
+    <section class="card notes-page" id="notes-card">
+      <p class="notes-hint">Start a line with - for a list</p>
+      <textarea class="lined grow notes-area" data-bind="notes" placeholder="Lists, ideas, things to remember">${esc(state.doc.notes || '')}</textarea>
     </section>`;
-  document.body.classList.toggle('notes-expanded', Boolean(state.notesExpanded));
-}
-
-// Opens the notes out to the whole screen and back again. The text is never
-// re-rendered by this, so her place in it survives both ways.
-function toggleNotesExpanded() {
-  state.notesExpanded = !state.notesExpanded;
-  const card = els.view.querySelector('.notes-page');
-  const btn = els.view.querySelector('[data-notes-expand]');
-  if (!card || !btn) return;
-  card.classList.toggle('is-expanded', Boolean(state.notesExpanded));
-  btn.textContent = state.notesExpanded ? 'Done' : 'Expand';
-  document.body.classList.toggle('notes-expanded', Boolean(state.notesExpanded));
-  const area = card.querySelector('.notes-area');
-  if (area) {
-    area.focus();
-    const at = area.value.length;
-    try { area.setSelectionRange(at, at); } catch (err) { /* older browsers */ }
-  }
 }
 
 /* ------------------------------ notes lists ------------------------------ */
@@ -1974,13 +1944,8 @@ function addToList(path, value) {
 }
 
 function onClick(e) {
-  const target = e.target.closest('[data-notes-expand],[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode]');
+  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode]');
   if (!target) return;
-
-  if (target.hasAttribute('data-notes-expand')) {
-    toggleNotesExpanded();
-    return;
-  }
 
   if (target.hasAttribute('data-habit') && target.tagName !== 'INPUT') {
     toggleHabit(target.getAttribute('data-habit'), target.getAttribute('data-date'));
@@ -2361,7 +2326,6 @@ function bindShell() {
   els.view.addEventListener('keydown', (e) => {
     const el = e.target;
     if (!el || !el.getAttribute) return;
-    if (e.key === 'Escape' && state.notesExpanded) { toggleNotesExpanded(); return; }
     if (el.classList && el.classList.contains('notes-area')) {
       if (noteKey(e, el)) return;
       return;

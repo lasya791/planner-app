@@ -1464,48 +1464,20 @@ body.dragging-goal .goal { cursor: grabbing; }
   .year-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* ---- notes: expand to the whole screen, and plain lists ---------------- */
-.notes-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.notes-hint { font-size: 11.5px; color: var(--muted); letter-spacing: 0.01em; }
-.notes-expand {
-  flex: none;
-  border: 1px solid var(--line);
-  background: var(--paper-deep);
-  color: var(--soft);
-  border-radius: 8px;
-  padding: 5px 12px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.notes-expand:hover { color: var(--accent); border-color: var(--accent); }
+/* ---- notes and other ruled writing that grows with the text ------------ */
+/* A ruled box that keeps adding lines as she writes: the page scrolls, the
+   box never does, and it always leaves a few empty lines underneath so it
+   still reads as a page she can keep going on.                            */
+.notes-hint { font-size: 11.5px; color: var(--muted); margin: 0 0 10px; letter-spacing: 0.01em; }
 .notes-page { display: flex; flex-direction: column; }
-.notes-page .notes-area { flex: 1 1 auto; }
-
-body.notes-expanded { overflow: hidden; }
-.notes-pagehead { transition: opacity 0.15s; }
-.notes-page.is-expanded {
-  position: fixed;
-  inset: 0;
-  height: 100dvh;
-  z-index: 95;
-  margin: 0;
-  border-radius: 0;
-  border: 0;
-  box-shadow: none;
-  padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
-  background: var(--paper);
+textarea.lined.grow {
+  resize: none;
+  min-height: calc(10 * var(--lh));
+  padding-bottom: calc(3 * var(--lh));
 }
-.notes-page.is-expanded .notes-area {
-  flex: 1 1 auto;
-  min-height: 0;
-  height: auto;
-  max-height: none;
+textarea.lined.small.grow {
+  min-height: calc(4 * var(--lh));
+  padding-bottom: calc(2 * var(--lh));
 }
+textarea.notes-area { min-height: calc(14 * var(--lh)); }
+.journal-card textarea.lined.grow { min-height: calc(8 * var(--lh)); padding-bottom: calc(2 * var(--lh)); }
