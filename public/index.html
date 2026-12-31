@@ -65,6 +65,31 @@
   </div>
 </div>
 
+<div id="rekey" class="auth hidden">
+  <div class="auth-card">
+    <div class="auth-mark">2027</div>
+    <h1>Change your passphrase</h1>
+    <p class="auth-sub">Your writing stays as it is. Only the key that opens it changes, and your recovery key keeps working.</p>
+    <form id="rekey-form">
+      <label class="field">
+        <span>Current passphrase</span>
+        <input id="rekey-current" type="password" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" required placeholder="the one you use now" />
+      </label>
+      <label class="field">
+        <span>New passphrase</span>
+        <input id="rekey-new" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="at least 8 characters" />
+      </label>
+      <label class="field">
+        <span>New passphrase again</span>
+        <input id="rekey-new2" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="same again" />
+      </label>
+      <p id="rekey-error" class="auth-error" hidden></p>
+      <button id="rekey-go" class="btn-primary" type="submit">Change it</button>
+      <button id="rekey-cancel" class="ghost wide" type="button">Cancel</button>
+    </form>
+  </div>
+</div>
+
 <div id="setup" class="auth hidden">
   <div class="auth-card">
     <div class="auth-mark">2027</div>
@@ -127,6 +152,8 @@
     </div>
     <div id="account-menu" class="account-menu hidden">
       <div class="account-email" id="account-email"></div>
+      <button id="lock-now-btn" class="ghost wide" type="button">Lock now</button>
+      <button id="change-pass-btn" class="ghost wide" type="button">Change passphrase</button>
       <button id="export-enc-btn" class="ghost wide" type="button">Encrypted backup</button>
       <button id="export-btn" class="ghost wide" type="button">Readable backup (not encrypted)</button>
       <button id="pdf-btn" class="ghost wide" type="button">Print-ready PDF</button>

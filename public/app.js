@@ -10,6 +10,7 @@ const DOW_LETTER = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const els = {
   auth: document.getElementById('auth'),
   lock: document.getElementById('lock'),
+  rekey: document.getElementById('rekey'),
   setup: document.getElementById('setup'),
   app: document.getElementById('app'),
   view: document.getElementById('view'),
@@ -609,6 +610,7 @@ function cryptoLib() {
 }
 
 function showLock() {
+  if (els.rekey) els.rekey.classList.add('hidden');
   els.auth.classList.add('hidden');
   els.setup.classList.add('hidden');
   els.app.classList.add('hidden');
@@ -630,6 +632,7 @@ function enterApp() {
   els.setup.classList.add('hidden');
   els.app.classList.remove('hidden');
   els.accountEmail.textContent = state.email;
+  armIdleLock();
   if (!location.hash) {
     location.hash = `#/day/${todayKey()}`;
   } else {
@@ -1813,6 +1816,91 @@ function bindShell() {
 /* --------------------------------- boot ---------------------------------- */
 
 
+
+function showRekey() {
+  els.app.classList.add('hidden');
+  els.rekey.classList.remove('hidden');
+  const f = document.getElementById('rekey-current');
+  if (f) f.focus();
+}
+
+function hideRekey() {
+  els.rekey.classList.add('hidden');
+  els.app.classList.remove('hidden');
+}
+
+// Drops the key from memory and puts the lock screen up. The document stays
+// encrypted on the server, so nothing is lost by locking.
+function lockNow() {
+  if (!state.keyring) return;
+  state.dek = null;
+  state.dekRaw = null;
+  state.doc = null;
+  state.dirty = false;
+  state.sealed = null;
+  document.getElementById('lock-pass').value = '';
+  const err = document.getElementById('lock-error');
+  if (err) err.hidden = true;
+  showLock();
+}
+
+const IDLE_LOCK_MS = 30 * 60 * 1000;
+let idleTimer = null;
+
+function armIdleLock() {
+  clearTimeout(idleTimer);
+  if (!state.keyring || !state.dek) return;
+  idleTimer = setTimeout(() => { lockNow(); }, IDLE_LOCK_MS);
+}
+
+function bindLockUi() {
+  document.getElementById('lock-now-btn').addEventListener('click', () => {
+    els.accountMenu.classList.add('hidden');
+    lockNow();
+  });
+  document.getElementById('change-pass-btn').addEventListener('click', () => {
+    els.accountMenu.classList.add('hidden');
+    showRekey();
+  });
+  document.getElementById('rekey-cancel').addEventListener('click', hideRekey);
+  document.getElementById('rekey-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('rekey-error');
+    errEl.hidden = true;
+    const current = document.getElementById('rekey-current').value;
+    const next = document.getElementById('rekey-new').value;
+    const next2 = document.getElementById('rekey-new2').value;
+    if (next !== next2) {
+      errEl.textContent = 'Those two new passphrases are not the same.';
+      errEl.hidden = false;
+      return;
+    }
+    const btn = document.getElementById('rekey-go');
+    btn.disabled = true;
+    btn.textContent = 'Changing...';
+    try {
+      const opened = await cryptoLib().unwrapWithPassphrase(current, state.keyring);
+      const nextKeyring = await cryptoLib().rewrapPassphrase(opened.dekRaw, next, state.keyring);
+      await api('PUT', '/api/key', { keyring: nextKeyring, replace: true });
+      state.keyring = nextKeyring;
+      state.dek = opened.dek;
+      state.dekRaw = opened.dekRaw;
+      hideRekey();
+      document.getElementById('rekey-form').reset();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not change the passphrase.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Change it';
+    }
+  });
+  // Any real interaction resets the idle clock.
+  ['keydown', 'pointerdown', 'input'].forEach((evt) => {
+    document.addEventListener(evt, armIdleLock, { passive: true });
+  });
+}
+
 /* -------------------------------- encryption ------------------------------ */
 
 async function createKey(pass) {
@@ -1947,6 +2035,7 @@ async function boot() {
   watchForUpdates();
   bindAuth();
   bindCrypto();
+  bindLockUi();
   try {
     const cfg = await api('GET', '/api/config');
     if (cfg && cfg.private) {
