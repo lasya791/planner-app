@@ -11,12 +11,12 @@ const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 const MARGIN = 48;
 
-const INK = rgb(0.16, 0.15, 0.13);
-const SOFT = rgb(0.42, 0.39, 0.35);
-const MUTED = rgb(0.63, 0.59, 0.53);
-const LINE = rgb(0.88, 0.85, 0.80);
-const PAPER = rgb(0.985, 0.973, 0.949);
-const ACCENT = rgb(0.36, 0.43, 0.32);
+const INK = rgb(0.11, 0.105, 0.133);
+const SOFT = rgb(0.29, 0.278, 0.34);
+const MUTED = rgb(0.545, 0.529, 0.60);
+const LINE = rgb(0.90, 0.88, 0.94);
+const PAPER = rgb(0.996, 0.992, 1.0);
+const ACCENT = rgb(0.43, 0.29, 0.72); // violet, matching the app's light theme
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
