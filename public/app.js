@@ -1731,10 +1731,10 @@ function renderMoney() {
   refreshScrollCues(els.view);
 }
 
-// One area per habit across the month, like a market chart: the line is the
-// number of days she has kept it so far, so it climbs when she keeps it and
-// stays flat when she misses. The latest number is printed at the end of each
-// line, so nothing has to be hovered to be read.
+// One line per habit across the month: the line is the number of days she has
+// kept it so far, so it climbs when she keeps it and stays flat when she
+// misses. No shading, just the lines. The latest number is printed at the end
+// of each line, so nothing has to be hovered to be read.
 function habitLineChart(habitList, y, m) {
   if (!habitList.length) return emptyChart('No habits yet. Add one on the Habits tab and the lines appear here.');
   const days = daysInMonth(y, m);
@@ -1756,12 +1756,9 @@ function habitLineChart(habitList, y, m) {
   const grid = gridVals.map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="0.09" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}</text>`).join('');
   const shapes = series.map((s) => {
     const line = s.pts.map((p, i) => `${i ? 'L' : 'M'}${px(p.d).toFixed(1)},${py(p.v).toFixed(1)}`).join(' ');
-    const base = py(0).toFixed(1);
-    const area = `${line} L${px(days).toFixed(1)},${base} L${px(1).toFixed(1)},${base} Z`;
     const last = s.pts[s.pts.length - 1];
     const dots = s.pts.map((p) => `<circle cx="${px(p.d).toFixed(1)}" cy="${py(p.v).toFixed(1)}" r="2" fill="${s.color}"><title>${esc(s.name)} · day ${p.d}: ${p.v} kept</title></circle>`).join('');
-    return `<path d="${area}" fill="${s.color}" fill-opacity="0.085" stroke="none" />
-      <path d="${line}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+    return `<path d="${line}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
       ${dots}
       <text x="${(W - R + 6).toFixed(1)}" y="${(py(last.v) + 3.5).toFixed(1)}" class="end-label" fill="${s.color}">${last.v}</text>`;
   }).join('');
