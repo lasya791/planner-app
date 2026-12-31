@@ -1106,7 +1106,8 @@ body {
 }
 .day-head h2 { font-size: 40px; }
 .page-head h2 { font-size: 30px; }
-.card-title, .field span, .label, .tabs, .eyebrow { letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; font-size: 10.5px; color: var(--muted); }
+.card-title, .field span, .label, .eyebrow { letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; font-size: 10.5px; color: var(--muted); }
+.tabs a { text-transform: none; letter-spacing: 0.01em; font-size: 13px; font-weight: 500; }
 [data-theme="dark"] .card-title { color: var(--accent); }
 
 /* --- surfaces --- */
