@@ -317,7 +317,23 @@ const indexHtml = require('node:fs')
   .readFileSync(path.join(publicDir, 'index.html'), 'utf8')
   .replace(/__V__/g, BUILD_ID);
 
-app.use(express.static(publicDir, { index: false, maxAge: '1h' }));
+app.use(express.static(publicDir, {
+  index: false,
+  etag: true,
+  lastModified: true,
+  setHeaders(res, filePath, stat) {
+    const stamp = res.req && res.req.query ? res.req.query.v : undefined;
+    if (stamp && stamp === BUILD_ID) {
+      // A URL carrying this boot's build stamp can never go stale: the stamp
+      // changes on every deploy, so the browser may keep it for good.
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    } else {
+      // Anything without the current stamp must be revalidated, so an old
+      // stylesheet can never outlive a deploy.
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    }
+  },
+}));
 app.get('*', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, must-revalidate');
   res.type('html').send(indexHtml);
