@@ -1009,7 +1009,7 @@ function onClick(e) {
     addToList(addPath, value);
     if (input) input.value = '';
     touch();
-    render();
+    route();
     return;
   }
 
@@ -1017,7 +1017,7 @@ function onClick(e) {
   if (delPath) {
     deletePath(delPath);
     touch();
-    render();
+    route();
     return;
   }
 
@@ -1027,7 +1027,7 @@ function onClick(e) {
     const idx = list.findIndex((h) => h.id === delHabit);
     if (idx >= 0) list.splice(idx, 1);
     touch();
-    render();
+    route();
     return;
   }
 
@@ -1061,7 +1061,7 @@ function onClick(e) {
       }
       rows.push(Array.from({ length: width }, () => ''));
       touch();
-      render();
+      route();
     }
     return;
   }
@@ -1074,7 +1074,7 @@ function onClick(e) {
     if (Array.isArray(rows) && Number.isInteger(idx)) {
       rows.splice(idx, 1);
       touch();
-      render();
+      route();
     }
     return;
   }
@@ -1083,7 +1083,7 @@ function onClick(e) {
   if (delBlock) {
     deletePath(delBlock);
     touch();
-    render();
+    route();
   }
 }
 
