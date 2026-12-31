@@ -117,6 +117,14 @@ function deletePath(path) {
 
 function newId() { return Math.random().toString(36).slice(2, 9); }
 
+function remember(key, value) {
+  try { localStorage.setItem(`planner:last:${key}`, value); } catch (err) { /* private mode */ }
+}
+
+function recall(key) {
+  try { return localStorage.getItem(`planner:last:${key}`) || ''; } catch (err) { return ''; }
+}
+
 /* ---------------------------------- doc ---------------------------------- */
 
 function normaliseDoc(doc) {
@@ -863,6 +871,7 @@ function renderMonth() {
 
 function renderWeek() {
   const start = startOfWeek(state.cursor);
+  remember('week', dkey(start));
   const end = addDays(start, 6);
   const today = todayKey();
   const habitList = habits();
@@ -904,6 +913,7 @@ function renderDay() {
   const d = state.cursor;
   const k = dkey(d);
   const day = ensureDay(k);
+  remember('day', k);
   const weekday = d.toLocaleDateString(undefined, { weekday: 'long' });
   const habitList = habits();
 
@@ -1300,7 +1310,11 @@ function bindShell() {
     const link = e.target.closest('a[data-tab]');
     if (!link) return;
     e.preventDefault();
-    nav(link.dataset.tab, keyFor(link.dataset.tab, state.cursor));
+    const tab = link.dataset.tab;
+    let key = keyFor(tab, state.cursor);
+    if (tab === 'week' && recall('week')) key = recall('week');
+    if (tab === 'day' && recall('day')) key = recall('day');
+    nav(tab, key);
   });
 
   document.getElementById('today-btn').addEventListener('click', () => nav('day', todayKey()));
