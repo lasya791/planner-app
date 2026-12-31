@@ -1731,38 +1731,48 @@ function renderMoney() {
   refreshScrollCues(els.view);
 }
 
-// One line per habit across the month: her completion to date, so a line climbs
-// while she keeps the habit and flattens when she misses a day.
+// One area per habit across the month, like a market chart: the line is the
+// number of days she has kept it so far, so it climbs when she keeps it and
+// stays flat when she misses. The latest number is printed at the end of each
+// line, so nothing has to be hovered to be read.
 function habitLineChart(habitList, y, m) {
   if (!habitList.length) return emptyChart('No habits yet. Add one on the Habits tab and the lines appear here.');
   const days = daysInMonth(y, m);
   const key = `${y}-${pad(m + 1)}`;
-  const W = 640, H = 230, L = 34, R = 14, T = 14, B = 26;
+  const W = 640, H = 240, L = 30, R = 40, T = 14, B = 26;
   const series = habitList.map((h, i) => {
-    let done = 0;
+    let kept = 0;
     const pts = [];
     for (let d = 1; d <= days; d += 1) {
-      if (h.checks && h.checks[`${key}-${pad(d)}`]) done += 1;
-      pts.push({ d, v: Math.round((done / d) * 100) });
+      if (h.checks && h.checks[`${key}-${pad(d)}`]) kept += 1;
+      pts.push({ d, v: kept });
     }
-    return { name: h.name, color: habitColor(i), pts };
-  });
+    return { name: h.name, color: habitColor(i), pts, total: kept };
+  }).sort((a, b) => a.total - b.total);
+  const top = Math.max(1, ...series.map((s) => s.total));
   const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
-  const py = (v) => T + (1 - v / 100) * (H - T - B);
-  const grid = [0, 50, 100].map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="0.1" /><text x="${L - 8}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}</text>`).join('');
-  const lines = series.map((s) => {
-    const d = s.pts.map((p, i) => `${i ? 'L' : 'M'}${px(p.d).toFixed(1)},${py(p.v).toFixed(1)}`).join(' ');
-    const dots = s.pts.map((p) => `<circle cx="${px(p.d).toFixed(1)}" cy="${py(p.v).toFixed(1)}" r="2.4" fill="${s.color}"><title>${esc(s.name)} · day ${p.d}: ${p.v}%</title></circle>`).join('');
-    return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />${dots}`;
+  const py = (v) => T + (1 - v / top) * (H - T - B);
+  const gridVals = [0, Math.round(top / 2), top];
+  const grid = gridVals.map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="0.09" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}</text>`).join('');
+  const shapes = series.map((s) => {
+    const line = s.pts.map((p, i) => `${i ? 'L' : 'M'}${px(p.d).toFixed(1)},${py(p.v).toFixed(1)}`).join(' ');
+    const base = py(0).toFixed(1);
+    const area = `${line} L${px(days).toFixed(1)},${base} L${px(1).toFixed(1)},${base} Z`;
+    const last = s.pts[s.pts.length - 1];
+    const dots = s.pts.map((p) => `<circle cx="${px(p.d).toFixed(1)}" cy="${py(p.v).toFixed(1)}" r="2" fill="${s.color}"><title>${esc(s.name)} · day ${p.d}: ${p.v} kept</title></circle>`).join('');
+    return `<path d="${area}" fill="${s.color}" fill-opacity="0.085" stroke="none" />
+      <path d="${line}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+      ${dots}
+      <text x="${(W - R + 6).toFixed(1)}" y="${(py(last.v) + 3.5).toFixed(1)}" class="end-label" fill="${s.color}">${last.v}</text>`;
   }).join('');
   const step = window.innerWidth < 720 ? 5 : 2;
   const xLabels = [];
   for (let d = 1; d <= days; d += 1) {
     if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${H - 6}" class="axis" text-anchor="middle">${d}</text>`);
   }
-  const legend = series.map((s) => `<span class="legend-item"><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
+  const legend = series.map((s) => `<span class="legend-item"><i style="background:${s.color}"></i>${esc(s.name)} <b>${s.total}</b></span>`).join('');
   return `<div class="habit-lines-wrap">
-    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" role="img" aria-label="Each habit's completion through the month">${grid}${lines}${xLabels.join('')}</svg>
+    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" role="img" aria-label="Days kept so far this month, one line per habit">${grid}${shapes}${xLabels.join('')}</svg>
     <div class="legend">${legend}</div>
   </div>`;
 }
