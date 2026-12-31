@@ -627,6 +627,54 @@ async function openPlanner() {
   }
 }
 
+function exportData() {
+  try {
+    const payload = {
+      app: 'planner',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      email: state.email,
+      doc: state.doc,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `planner-backup-${todayKey()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  } catch (err) {
+    window.alert('Could not build the file just now.');
+  }
+}
+
+async function importData(event) {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const incoming = parsed && parsed.doc ? parsed.doc : parsed;
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+      throw new Error('That file does not look like a planner backup.');
+    }
+    const ok = window.confirm('Replace everything in this planner with the backup file? Your current entries will be overwritten.');
+    if (!ok) { input.value = ''; return; }
+    state.doc = normaliseDoc(incoming);
+    touch();
+    await flush();
+    input.value = '';
+    route();
+    window.alert('Backup restored.');
+  } catch (err) {
+    input.value = '';
+    window.alert(err.message || 'Could not read that file.');
+  }
+}
+
 async function signOut() {
   try { await flush(); } catch (err) { /* ignore */ }
   try { await api('POST', '/api/logout'); } catch (err) { /* ignore */ }
@@ -1248,6 +1296,8 @@ function bindShell() {
   });
 
   document.getElementById('signout').addEventListener('click', signOut);
+  document.getElementById('export-btn').addEventListener('click', exportData);
+  document.getElementById('import-file').addEventListener('change', importData);
 
   document.addEventListener('click', (e) => {
     if (!els.accountMenu.contains(e.target) && e.target !== els.accountBtn) {
