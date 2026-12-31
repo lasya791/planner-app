@@ -1201,7 +1201,7 @@ function renderDay() {
         <section class="card">
           <div class="card-head-row">
             <h3 class="card-title">Three things for today</h3>
-            <span class="card-count">${day.top.filter((t) => t.done).length} of ${day.top.length}</span>
+            <span class="card-count" data-three-count="${k}">${day.top.filter((t) => t.done).length} of ${day.top.length}</span>
           </div>
           <div class="three">${rows}</div>
           <button class="add-thing" data-add-top="${k}">+ Add a thing</button>
@@ -1230,7 +1230,7 @@ function renderDay() {
         <section class="card">
           <div class="card-head-row">
             <h3 class="card-title">Habits</h3>
-            <span class="card-count">${habitList.length ? `${habitList.filter((h) => h.checks && h.checks[k]).length} of ${habitList.length}` : 'None yet'}</span>
+            <span class="card-count" data-habit-count="${k}">${habitList.length ? `${habitList.filter((h) => h.checks && h.checks[k]).length} of ${habitList.length}` : 'None yet'}</span>
           </div>
           <div class="habit-list">${habitRows}</div>
         </section>
@@ -2048,6 +2048,7 @@ function onInput(e) {
     if (check.startsWith('days.')) ensureDay(check.split('.')[1]);
     const row = el.closest('.goal, .three-row');
     if (row) row.classList.toggle('done', el.checked);
+    if (check.startsWith('days.')) refreshDayCounts(check.split('.')[1]);
     touch();
     return;
   }
@@ -2055,6 +2056,22 @@ function onInput(e) {
   const habitId = el.getAttribute('data-habit');
   if (habitId && el.type === 'checkbox') {
     toggleHabit(habitId, el.getAttribute('data-date'));
+  }
+}
+
+// The counters above the two day-page boxes are computed when the page is
+// drawn, so a tick has to nudge them or they keep showing the old number.
+function refreshDayCounts(dateKey) {
+  const day = state.doc && state.doc.days && state.doc.days[dateKey];
+  if (!day) return;
+  const three = document.querySelector(`[data-three-count="${dateKey}"]`);
+  if (three) three.textContent = `${day.top.filter((t) => t.done).length} of ${day.top.length}`;
+  const counter = document.querySelector(`[data-habit-count="${dateKey}"]`);
+  if (counter) {
+    const list = habits();
+    counter.textContent = list.length
+      ? `${list.filter((h) => h.checks && h.checks[dateKey]).length} of ${list.length}`
+      : 'None yet';
   }
 }
 
@@ -2074,6 +2091,7 @@ function toggleHabit(habitId, dateKey) {
 
   const countEl = document.querySelector(`[data-count="${habitId}"]`);
   if (countEl) countEl.textContent = String(Object.keys(habit.checks).length);
+  refreshDayCounts(dateKey);
 }
 
 function addToList(path, value) {
