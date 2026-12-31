@@ -1401,6 +1401,11 @@ function renderHabits() {
     </section>`;
 }
 
+/* -------------------------------- progress -------------------------------- */
+
+const MOOD_SCORE = { low: 1, flat: 2, okay: 3, good: 4, great: 5 };
+const MOOD_WORD = ['', 'Low', 'Flat', 'Okay', 'Good', 'Great'];
+
 function lastDays(n) {
   const out = [];
   const today = new Date();
