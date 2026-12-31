@@ -135,4 +135,9 @@ async function putJSON(p, data) {
   return updateJSON(p, () => data);
 }
 
-module.exports = { getJSON, putJSON, updateJSON, backend: 'local' };
+async function deleteJSON(p) {
+  try { await fsp.unlink(localPath(p)); } catch (err) { /* already gone */ }
+  cache.delete(p);
+}
+
+module.exports = { getJSON, putJSON, updateJSON, deleteJSON, backend: 'local' };

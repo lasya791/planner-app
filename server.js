@@ -315,15 +315,24 @@ app.get('*', (req, res) => {
 
 async function purgeTestUsers() {
   if (process.env.PURGE_TEST_USERS !== '1') return;
-  const doomed = ['smoke@test.com', 'pgtest@example.com', 'stranger@example.com', 'stranger2@example.com'];
   try {
+    const removed = [];
     await store.updateJSON(USERS_PATH, (draft) => {
       if (!draft || !Array.isArray(draft.users)) return { users: [] };
-      const before = draft.users.length;
-      draft.users = draft.users.filter((u) => !doomed.includes(u.email));
-      if (draft.users.length !== before) console.log('purged test accounts');
+      const keep = [];
+      draft.users.forEach((u) => {
+        if (String(u.email || '').toLowerCase().endsWith('@example.com')) removed.push(u.id);
+        else keep.push(u);
+      });
+      draft.users = keep;
       return draft;
     });
+    if (removed.length) {
+      console.log(`purged ${removed.length} test accounts`);
+      for (const id of removed) {
+        if (store.deleteJSON) await store.deleteJSON(`docs/${id}.json`);
+      }
+    }
   } catch (err) {
     console.error('purge failed', err && err.message);
   }

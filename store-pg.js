@@ -111,10 +111,15 @@ async function migrateFrom(sourceUrl) {
   }
 }
 
+async function deleteJSON(path) {
+  await ensureSchema();
+  await pool.query('DELETE FROM documents WHERE path = $1', [path]);
+}
+
 async function ping() {
   await ensureSchema();
   await pool.query('SELECT 1');
   return true;
 }
 
-module.exports = { getJSON, putJSON, updateJSON, ping, migrateFrom, backend: 'postgres' };
+module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres' };
