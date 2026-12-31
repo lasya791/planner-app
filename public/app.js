@@ -1759,16 +1759,125 @@ function renderProgress() {
 }
 
 function renderNotes() {
+  const open = state.notesExpanded ? ' is-expanded' : '';
   els.view.innerHTML = `
-    <div class="page-head">
+    <div class="page-head notes-pagehead">
       <div>
         <h2>Notes</h2>
         <p class="page-sub">One free page for anything without a date</p>
       </div>
     </div>
-    <section class="card notes-page">
-      <textarea class="lined" data-bind="notes" placeholder="Lists, ideas, things to remember">${esc(state.doc.notes || '')}</textarea>
+    <section class="card notes-page${open}" id="notes-card">
+      <div class="notes-head">
+        <span class="notes-hint">Start a line with - for a list</span>
+        <button class="notes-expand" data-notes-expand type="button">${state.notesExpanded ? 'Done' : 'Expand'}</button>
+      </div>
+      <textarea class="lined notes-area" data-bind="notes" placeholder="Lists, ideas, things to remember">${esc(state.doc.notes || '')}</textarea>
     </section>`;
+  document.body.classList.toggle('notes-expanded', Boolean(state.notesExpanded));
+}
+
+// Opens the notes out to the whole screen and back again. The text is never
+// re-rendered by this, so her place in it survives both ways.
+function toggleNotesExpanded() {
+  state.notesExpanded = !state.notesExpanded;
+  const card = els.view.querySelector('.notes-page');
+  const btn = els.view.querySelector('[data-notes-expand]');
+  if (!card || !btn) return;
+  card.classList.toggle('is-expanded', Boolean(state.notesExpanded));
+  btn.textContent = state.notesExpanded ? 'Done' : 'Expand';
+  document.body.classList.toggle('notes-expanded', Boolean(state.notesExpanded));
+  const area = card.querySelector('.notes-area');
+  if (area) {
+    area.focus();
+    const at = area.value.length;
+    try { area.setSelectionRange(at, at); } catch (err) { /* older browsers */ }
+  }
+}
+
+/* ------------------------------ notes lists ------------------------------ */
+/* The typing does the work: "- " or "* " at the start of a line becomes a
+   bullet, Enter carries it on, Tab indents, Shift+Tab outdents, Backspace on
+   the bullet removes it, and Enter on an empty bullet ends the list.        */
+
+function noteLineInfo(value, caret) {
+  const lineStart = value.lastIndexOf('\n', caret - 1) + 1;
+  const before = value.slice(lineStart, caret);
+  const m = /^(\s*)(•|\d+\.)\s/.exec(before);
+  if (!m) return { lineStart, indent: '', marker: '', full: '', body: before };
+  return { lineStart, indent: m[1], marker: m[2], full: m[0], body: before.slice(m[0].length) };
+}
+
+function syncNoteField(el) {
+  setPath(state.doc, 'notes', el.value);
+  touch();
+}
+
+function noteTyped(el) {
+  const pos = el.selectionStart;
+  const value = el.value;
+  const lineStart = value.lastIndexOf('\n', pos - 1) + 1;
+  const line = value.slice(lineStart, pos);
+  const m = /^(\s*)[-*]\s$/.exec(line);
+  if (!m) return false;
+  const replacement = `${m[1]}• `;
+  el.value = value.slice(0, lineStart) + replacement + value.slice(pos);
+  const at = lineStart + replacement.length;
+  el.setSelectionRange(at, at);
+  return true;
+}
+
+function noteKey(e, el) {
+  const value = el.value;
+  const start = el.selectionStart;
+  const end = el.selectionEnd;
+  const info = noteLineInfo(value, start);
+
+  if (e.key === 'Enter' && !e.shiftKey && info.marker) {
+    e.preventDefault();
+    if (!info.body.trim()) {
+      el.value = value.slice(0, info.lineStart) + value.slice(end);
+      el.setSelectionRange(info.lineStart, info.lineStart);
+    } else {
+      const next = info.marker === '•' ? '• ' : `${Number(info.marker.replace('.', '')) + 1}. `;
+      const insert = `\n${info.indent}${next}`;
+      el.value = value.slice(0, start) + insert + value.slice(end);
+      const at = start + insert.length;
+      el.setSelectionRange(at, at);
+    }
+    syncNoteField(el);
+    return true;
+  }
+
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const first = value.lastIndexOf('\n', start - 1) + 1;
+    let lastEnd = value.indexOf('\n', end);
+    if (lastEnd === -1) lastEnd = value.length;
+    const block = value.slice(first, lastEnd);
+    const nextBlock = e.shiftKey ? block.replace(/^( {1,2})/gm, '') : block.replace(/^/gm, '  ');
+    el.value = value.slice(0, first) + nextBlock + value.slice(lastEnd);
+    if (start === end) {
+      const at = e.shiftKey ? Math.max(first, start - 2) : start + 2;
+      el.setSelectionRange(at, at);
+    } else {
+      el.setSelectionRange(first, first + nextBlock.length);
+    }
+    syncNoteField(el);
+    return true;
+  }
+
+  if (e.key === 'Backspace' && start === end && info.marker) {
+    const markerEnd = info.lineStart + info.full.length;
+    if (start === markerEnd || (start === info.lineStart && !info.body.trim())) {
+      e.preventDefault();
+      el.value = value.slice(0, info.lineStart) + value.slice(start);
+      el.setSelectionRange(info.lineStart, info.lineStart);
+      syncNoteField(el);
+      return true;
+    }
+  }
+  return false;
 }
 
 /* -------------------------------- events --------------------------------- */
@@ -1803,6 +1912,8 @@ function onInput(e) {
     if (list) list.innerHTML = journalListHTML(filtered);
     return;
   }
+
+  if (el.classList && el.classList.contains('notes-area')) noteTyped(el);
 
   const bind = el.getAttribute('data-bind');
   if (bind) {
@@ -1856,8 +1967,13 @@ function addToList(path, value) {
 }
 
 function onClick(e) {
-  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode]');
+  const target = e.target.closest('[data-notes-expand],[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode]');
   if (!target) return;
+
+  if (target.hasAttribute('data-notes-expand')) {
+    toggleNotesExpanded();
+    return;
+  }
 
   if (target.hasAttribute('data-habit') && target.tagName !== 'INPUT') {
     toggleHabit(target.getAttribute('data-habit'), target.getAttribute('data-date'));
@@ -2237,7 +2353,13 @@ function bindShell() {
   // Enter adds a goal; Shift+Enter is a new line inside the same one.
   els.view.addEventListener('keydown', (e) => {
     const el = e.target;
-    if (!el || !el.getAttribute || !el.hasAttribute('data-add-input')) return;
+    if (!el || !el.getAttribute) return;
+    if (e.key === 'Escape' && state.notesExpanded) { toggleNotesExpanded(); return; }
+    if (el.classList && el.classList.contains('notes-area')) {
+      if (noteKey(e, el)) return;
+      return;
+    }
+    if (!el.hasAttribute('data-add-input')) return;
     if (e.key !== 'Enter' || e.shiftKey) return;
     e.preventDefault();
     const btn = document.querySelector(`[data-add="${el.getAttribute('data-add-input')}"]`);
