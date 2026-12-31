@@ -146,8 +146,14 @@ async function readUsers() {
 
 /* --------------------------------- routes -------------------------------- */
 
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true, store: store.backend });
+app.get('/api/health', async (req, res) => {
+  try {
+    if (store.ping) await store.ping();
+    res.json({ ok: true, store: store.backend });
+  } catch (err) {
+    console.error('health check failed', err && err.message);
+    res.status(503).json({ ok: false, store: store.backend });
+  }
 });
 
 app.get('/api/me', (req, res) => {
