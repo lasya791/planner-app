@@ -488,7 +488,7 @@ a { color: inherit; text-decoration: none; }
   border: 0; background: transparent; padding: 0; font: inherit; color: inherit;
 }
 .mini h4 button:hover { color: var(--accent-ink); }
-.mini-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.mini-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px 1px; }
 .mini-dow {
   font-size: 9px; color: var(--muted); text-align: center; padding-bottom: 2px;
 }
@@ -497,7 +497,7 @@ a { color: inherit; text-decoration: none; }
   border: 0;
   background: transparent;
   border-radius: 5px;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--soft);
   display: grid;
   place-items: center;
@@ -707,7 +707,8 @@ a { color: inherit; text-decoration: none; }
   .card { padding: 16px 15px; }
   .account-menu { right: 14px; }
   .habit-table td .cell { width: 24px; height: 24px; }
-  .tabs a { padding: 6px 7px; font-size: 12.5px; }
+  .tabs a { padding: 5px 6.5px; font-size: 11.8px; }
+  .tabs { gap: 0; }
   .tpl-rows { overflow-x: auto; padding-bottom: 2px; }
   .tpl-row { min-width: 290px; }
   .week-col textarea { min-height: 72px; }
