@@ -2088,7 +2088,10 @@ function onClick(e) {
   const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode],[data-habits-mode]');
   if (!target) return;
 
-  if (target.hasAttribute('data-habit') && target.tagName !== 'INPUT') {
+  if (target.hasAttribute('data-habit') && target.getAttribute('data-date')) {
+    // One path for every habit mark, whether it is a day-page row or a Habits
+    // cell. Cancelling the click stops a checkbox from toggling itself as well,
+    // so a tap can never flip the mark on and straight back off.
     e.preventDefault();
     toggleHabit(target.getAttribute('data-habit'), target.getAttribute('data-date'));
     return;
