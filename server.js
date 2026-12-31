@@ -179,6 +179,11 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
+app.get('/api/version', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ build: BUILD_ID });
+});
+
 app.get('/api/config', (req, res) => {
   res.json({ private: OWNER_EMAILS.length > 0 });
 });

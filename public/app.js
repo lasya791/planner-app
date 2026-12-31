@@ -1333,6 +1333,34 @@ function initTheme() {
   applyTheme(stored || (prefersDark ? 'dark' : 'light'));
 }
 
+function watchForUpdates() {
+  const meta = document.querySelector('meta[name="build"]');
+  const loaded = meta ? meta.getAttribute('content') : '';
+  if (!loaded) return;
+  const check = async () => {
+    try {
+      const res = await fetch('/api/version', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.build && data.build !== loaded) showUpdateBar();
+    } catch (err) { /* offline, try again later */ }
+  };
+  setInterval(check, 120000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') check();
+  });
+}
+
+function showUpdateBar() {
+  if (document.getElementById('update-bar')) return;
+  const bar = document.createElement('button');
+  bar.id = 'update-bar';
+  bar.type = 'button';
+  bar.textContent = 'The planner has been updated - tap to refresh';
+  bar.addEventListener('click', () => window.location.reload());
+  document.body.appendChild(bar);
+}
+
 function bindShell() {
   els.view.addEventListener('input', onInput);
   els.view.addEventListener('click', onClick);
@@ -1400,6 +1428,7 @@ function bindShell() {
 
 async function boot() {
   initTheme();
+  watchForUpdates();
   bindAuth();
   try {
     const cfg = await api('GET', '/api/config');
