@@ -47,6 +47,7 @@ const state = {
   retryTimer: null,
   picker: null,
   keepTabScroll: false,
+  moneyMode: 'list',
 };
 
 /* --------------------------------- dates --------------------------------- */
@@ -145,6 +146,7 @@ function normaliseDoc(doc) {
   if (!Array.isArray(d.habits)) d.habits = [];
   if (!d.weeks || typeof d.weeks !== 'object') d.weeks = {};
   if (typeof d.notes !== 'string') d.notes = '';
+  if (!d.finance || typeof d.finance !== 'object') d.finance = {};
   d.habits.forEach((h) => {
     if (!h.id) h.id = newId();
     if (!h.checks || typeof h.checks !== 'object') h.checks = {};
@@ -842,7 +844,7 @@ async function signOut() {
 
 /* -------------------------------- routing -------------------------------- */
 
-const VIEWS = ['year', 'month', 'week', 'day', 'journal', 'habits', 'notes', 'templates', 'progress'];
+const VIEWS = ['year', 'month', 'week', 'day', 'journal', 'habits', 'notes', 'templates', 'money', 'progress'];
 
 function keyFor(view, cursor) {
   if (view === 'year') return String(cursor.getFullYear());
@@ -892,7 +894,7 @@ function route() {
 
   if (view === 'day' || view === 'week') {
     state.cursor = key ? fromKey(key) : new Date();
-  } else if (view === 'month' || view === 'habits') {
+  } else if (view === 'month' || view === 'habits' || view === 'money') {
     state.cursor = key ? fromKey(`${key}-01`) : new Date();
   } else if (view === 'year') {
     state.cursor = key ? new Date(Number(key), 0, 1) : new Date();
@@ -915,6 +917,7 @@ function route() {
   else if (view === 'journal') renderJournal();
   else if (view === 'habits') renderHabits();
   else if (view === 'templates') renderTemplates();
+  else if (view === 'money') renderMoney();
   else if (view === 'progress') renderProgress();
   else renderNotes();
 
@@ -1368,6 +1371,191 @@ function emptyChart(message) {
   </div>`;
 }
 
+
+/* --------------------------------- money --------------------------------- */
+
+const MONEY_CATEGORIES = ['Bills', 'Food', 'Travel', 'Study', 'Fun', 'Other'];
+
+function moneyMonth(key) {
+  const f = state.doc.finance;
+  if (!f[key] || typeof f[key] !== 'object') {
+    f[key] = {
+      income: [{ label: '', amount: '' }],
+      bills: [{ label: '', amount: '' }],
+      expenses: [{ label: '', category: 'Food', amount: '' }],
+      notes: '',
+    };
+  }
+  const m = f[key];
+  ['income', 'bills', 'expenses'].forEach((list) => {
+    if (!Array.isArray(m[list]) || !m[list].length) m[list] = [{ label: '', amount: '' }];
+  });
+  if (typeof m.notes !== 'string') m.notes = '';
+  return m;
+}
+
+function moneyNumber(v) {
+  const n = Number(String(v == null ? '' : v).replace(/[^0-9.\-]/g, ''));
+  return Number.isFinite(n) ? n : 0;
+}
+
+function moneyTotals(m) {
+  const income = m.income.reduce((t, r) => t + moneyNumber(r.amount), 0);
+  const bills = m.bills.reduce((t, r) => t + moneyNumber(r.amount), 0);
+  const expenses = m.expenses.reduce((t, r) => t + moneyNumber(r.amount), 0);
+  return { income, bills, expenses, out: bills + expenses, left: income - bills - expenses };
+}
+
+function money(amount) {
+  const n = Math.round(amount * 100) / 100;
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  const str = abs % 1 === 0 ? String(abs) : abs.toFixed(2);
+  return `${sign}${str}`;
+}
+
+function moneyRows(list, key, kind, monthKey) {
+  return list.map((row, i) => {
+    const base = `finance.${monthKey}.${kind}.${i}`;
+    const cat = kind === 'expenses'
+      ? `<select class="money-cat" data-bind="${base}.category">${MONEY_CATEGORIES.map((c) => `<option value="${c}"${(row.category || 'Other') === c ? ' selected' : ''}>${c}</option>`).join('')}</select>`
+      : '';
+    return `<div class="money-row">
+      <input type="text" class="money-label" data-bind="${base}.label" value="${esc(row.label || '')}" placeholder="${kind === 'income' ? 'Where it came from' : kind === 'bills' ? 'Which bill' : 'What you spent on'}">
+      ${cat}
+      <input type="text" class="money-amount" inputmode="decimal" data-bind="${base}.amount" value="${esc(row.amount == null ? '' : String(row.amount))}" placeholder="0">
+      <button class="del" data-del-row="${base}" title="Remove" aria-label="Remove">×</button>
+    </div>`;
+  }).join('');
+}
+
+function moneyTable(title, list, key, kind, monthKey, total) {
+  return `<section class="card money-card">
+    <div class="card-head-row">
+      <h3 class="card-title">${title}</h3>
+      <span class="card-count">${total == null ? '' : money(total)}</span>
+    </div>
+    ${moneyRows(list, key, kind, monthKey)}
+    <div class="add-row">
+      <button class="ghost" data-add-row="finance.${monthKey}.${kind}">+ Add ${kind === 'income' ? 'income' : kind === 'bills' ? 'bill' : 'expense'}</button>
+    </div>
+  </section>`;
+}
+
+function moneyBars(pairs, opts) {
+  // Hand-drawn bars: no chart library, and it stays legible at phone width.
+  const o = opts || {};
+  const max = Math.max(1, ...pairs.map((p) => Math.abs(p.value)));
+  const rows = pairs.map((p) => {
+    const w = Math.max(2, Math.round((Math.abs(p.value) / max) * 100));
+    return `<div class="bar-row">
+      <span class="bar-label">${esc(p.label)}</span>
+      <span class="bar-track"><span class="bar-fill" style="width:${w}%;background:${p.color || 'var(--accent)'}"></span></span>
+      <span class="bar-value">${esc(p.display != null ? p.display : money(p.value))}</span>
+    </div>`;
+  }).join('');
+  return `<div class="bars">${rows}</div>`;
+}
+
+function moneyLine(points, opts) {
+  const o = opts || {};
+  if (!points.length) return '';
+  const W = 640;
+  const H = 150;
+  const pad = 26;
+  const max = Math.max(1, ...points.map((p) => p.value));
+  const step = points.length > 1 ? (W - pad * 2) / (points.length - 1) : 0;
+  const xy = points.map((p, i) => [pad + i * step, H - pad - (p.value / max) * (H - pad * 2)]);
+  const d = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+  const dots = xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" fill="var(--accent)"><title>${esc(points[i].label)}: ${money(points[i].value)}</title></circle>`).join('');
+  const labels = points.map((p, i) => (i % Math.ceil(points.length / 6) === 0 || i === points.length - 1)
+    ? `<text x="${xy[i][0].toFixed(1)}" y="${H - 6}" class="axis">${esc(p.label)}</text>` : '').join('');
+  return `<svg class="money-line" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Month on month total spend">
+    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="var(--line)" stroke-width="1" />
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+    ${dots}${labels}
+  </svg>`;
+}
+
+function renderMoney() {
+  const d = state.cursor;
+  const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+  const m = moneyMonth(key);
+  const t = moneyTotals(m);
+  const label = `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  const mode = state.moneyMode || 'list';
+
+  const head = `<div class="page-head">
+      <div>
+        <h2>Money</h2>
+        <p class="page-sub">${label}</p>
+      </div>
+      ${periodNav('month', 'Previous month', 'Next month')}
+    </div>
+    <div class="money-toggle" role="tablist">
+      <button class="${mode === 'list' ? 'on' : ''}" data-money-mode="list" type="button">List</button>
+      <button class="${mode === 'graph' ? 'on' : ''}" data-money-mode="graph" type="button">Graph</button>
+    </div>`;
+
+  if (mode === 'graph') {
+    const byCat = MONEY_CATEGORIES.map((c) => ({
+      label: c,
+      value: m.expenses.filter((r) => (r.category || 'Other') === c).reduce((s, r) => s + moneyNumber(r.amount), 0),
+      color: c === 'Bills' ? 'var(--accent)' : c === 'Food' ? 'var(--dot-coral)' : c === 'Travel' ? 'var(--olive)' : c === 'Study' ? 'var(--sage)' : c === 'Fun' ? 'var(--dot-lilac)' : 'var(--muted)',
+    })).filter((c) => c.value > 0);
+
+    const months = [];
+    for (let i = 5; i >= 0; i -= 1) {
+      const dt = new Date(d.getFullYear(), d.getMonth() - i, 1);
+      const k = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}`;
+      const entry = state.doc.finance[k];
+      const tt = entry ? moneyTotals(entry) : { out: 0, income: 0, left: 0 };
+      months.push({ label: MONTHS[dt.getMonth()].slice(0, 3), value: tt.out, key: k });
+    }
+
+    els.view.innerHTML = `${head}
+      <div class="money-grid">
+        <section class="card">
+          <div class="card-head-row"><h3 class="card-title">In and out this month</h3><span class="card-count">${label}</span></div>
+          ${moneyBars([
+            { label: 'In', value: t.income, color: 'var(--sage)' },
+            { label: 'Out', value: t.out, color: 'var(--accent)' },
+            { label: 'Left', value: Math.max(0, t.left), color: 'var(--olive)' },
+          ])}
+          <p class="money-note">${t.left < 0 ? `You are ${money(Math.abs(t.left))} over this month.` : `${money(t.left)} left of ${money(t.income)}.`}</p>
+        </section>
+        <section class="card">
+          <div class="card-head-row"><h3 class="card-title">Spend by category</h3><span class="card-count">${money(t.out)}</span></div>
+          ${byCat.length ? moneyBars(byCat) : '<p class="empty-hint">Nothing spent yet this month. Add expenses on the List tab and they appear here.</p>'}
+        </section>
+        <section class="card money-wide">
+          <div class="card-head-row"><h3 class="card-title">Total spend, last six months</h3><span class="card-count">${months.map((x) => x.label).join(' · ')}</span></div>
+          ${months.some((x) => x.value > 0) ? moneyLine(months) : '<p class="empty-hint">No spending recorded yet. The line appears once a month has entries.</p>'}
+        </section>
+      </div>`;
+    relaxSpelling(els.view);
+    return;
+  }
+
+  els.view.innerHTML = `${head}
+    <div class="money-summary card">
+      <div><span class="sum-label">In</span><span class="sum-value">${money(t.income)}</span></div>
+      <div><span class="sum-label">Bills</span><span class="sum-value">${money(t.bills)}</span></div>
+      <div><span class="sum-label">Expenses</span><span class="sum-value">${money(t.expenses)}</span></div>
+      <div><span class="sum-label">Left</span><span class="sum-value ${t.left < 0 ? 'neg' : 'pos'}">${money(t.left)}</span></div>
+    </div>
+    <div class="money-grid">
+      ${moneyTable('Income', m.income, 'income', 'income', key, t.income)}
+      ${moneyTable('Bills', m.bills, 'bills', 'bills', key, t.bills)}
+      ${moneyTable('Expenses', m.expenses, 'expenses', 'expenses', key, t.expenses)}
+      <section class="card money-wide">
+        <div class="card-head-row"><h3 class="card-title">Notes</h3><span class="card-count">${label}</span></div>
+        <textarea class="lined" data-bind="finance.${key}.notes" placeholder="What you want to remember about this month">${esc(m.notes)}</textarea>
+      </section>
+    </div>`;
+  relaxSpelling(els.view);
+}
+
 function renderProgress() {
   const days30 = lastDays(30);
   const moods = days30.map(moodOf);
@@ -1577,7 +1765,7 @@ function addToList(path, value) {
 }
 
 function onClick(e) {
-  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood]');
+  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode]');
   if (!target) return;
 
   if (target.hasAttribute('data-habit') && target.tagName !== 'INPUT') {
@@ -1636,6 +1824,12 @@ function onClick(e) {
     return;
   }
 
+  const moneyMode = target.getAttribute('data-money-mode');
+  if (moneyMode) {
+    state.moneyMode = moneyMode;
+    renderMoney();
+    return;
+  }
   const mood = target.getAttribute('data-mood');
   if (mood) {
     const key = target.getAttribute('data-date');
@@ -1749,6 +1943,7 @@ function showUpdateBar() {
 
 function bindShell() {
   els.view.addEventListener('input', onInput);
+  els.view.addEventListener('change', onInput);
   els.view.addEventListener('click', onClick);
 
   els.tabs.addEventListener('click', (e) => {

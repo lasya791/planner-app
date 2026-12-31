@@ -11,12 +11,12 @@ const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 const MARGIN = 48;
 
-const INK = rgb(0.11, 0.105, 0.133);
-const SOFT = rgb(0.29, 0.278, 0.34);
-const MUTED = rgb(0.545, 0.529, 0.60);
-const LINE = rgb(0.90, 0.88, 0.94);
-const PAPER = rgb(0.996, 0.992, 1.0);
-const ACCENT = rgb(0.43, 0.29, 0.72); // violet, matching the app's light theme
+const INK = rgb(0.102, 0.082, 0.071);
+const SOFT = rgb(0.29, 0.251, 0.22);
+const MUTED = rgb(0.541, 0.506, 0.467);
+const LINE = rgb(0.85, 0.85, 0.80);
+const PAPER = rgb(0.965, 0.965, 0.941);
+const ACCENT = rgb(0.424, 0.235, 0.235); // wine, matching the planner's palette
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
