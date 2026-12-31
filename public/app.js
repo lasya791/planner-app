@@ -1182,7 +1182,7 @@ function renderDay() {
     </div>`).join('');
 
   const habitRows = habitList.length
-    ? habitList.map((h) => `<label class="habit-row">
+    ? habitList.map((h) => `<label class="habit-row" data-habit="${h.id}" data-date="${k}">
         <input type="checkbox" data-habit="${h.id}" data-date="${k}" ${h.checks && h.checks[k] ? 'checked' : ''}>
         <span>${esc(h.name)}</span>
       </label>`).join('')
@@ -2089,6 +2089,7 @@ function onClick(e) {
   if (!target) return;
 
   if (target.hasAttribute('data-habit') && target.tagName !== 'INPUT') {
+    e.preventDefault();
     toggleHabit(target.getAttribute('data-habit'), target.getAttribute('data-date'));
     return;
   }
