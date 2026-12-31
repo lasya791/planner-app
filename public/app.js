@@ -2034,18 +2034,29 @@ function bindShell() {
     return target.closest('.goal');
   }
 
+  function liftPress(held) {
+    const active = document.activeElement;
+    if (active && active.blur && held.row.contains(active)) active.blur();
+    const sel = window.getSelection && window.getSelection();
+    if (sel && sel.removeAllRanges) sel.removeAllRanges();
+    beginGoalDrag(held.row, { clientY: held.y });
+  }
+
   function armDrag(row, x, y, kind) {
     clearTimeout(holdTimer);
-    press = { row, x, y, kind };
+    press = { row, x, y, kind, armed: false };
     holdTimer = setTimeout(() => {
       if (!press || goalDrag) return;
-      const held = press;
-      press = null;
-      const active = document.activeElement;
-      if (active && active.blur && held.row.contains(active)) active.blur();
-      const sel = window.getSelection && window.getSelection();
-      if (sel && sel.removeAllRanges) sel.removeAllRanges();
-      beginGoalDrag(held.row, { clientY: held.y });
+      // A finger lifts as soon as the hold is done, so she can see it picked up.
+      // A mouse lifts on the first movement after the hold, so a slow click on
+      // the words still lands the cursor in the text.
+      if (press.kind === 'touch') {
+        const held = press;
+        press = null;
+        liftPress(held);
+        return;
+      }
+      press.armed = true;
     }, kind === 'touch' ? 320 : 200);
   }
 
@@ -2124,7 +2135,18 @@ function bindShell() {
   });
   window.addEventListener('pointermove', (e) => {
     if (goalDrag) { e.preventDefault(); moveGoalDrag(e.clientY); return; }
-    if (press && (Math.abs(e.clientX - press.x) > 8 || Math.abs(e.clientY - press.y) > 8)) releasePress();
+    if (!press) return;
+    const moved = Math.abs(e.clientX - press.x) > 6 || Math.abs(e.clientY - press.y) > 6;
+    if (!moved) return;
+    if (press.kind === 'mouse' && !press.armed) { releasePress(); return; }
+    if (press.kind === 'mouse') {
+      const held = press;
+      press = null;
+      liftPress(held);
+      moveGoalDrag(e.clientY);
+      return;
+    }
+    releasePress();
   }, { passive: false });
   window.addEventListener('pointerup', () => { if (goalDrag) endGoalDrag(true); else releasePress(); });
 
