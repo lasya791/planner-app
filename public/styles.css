@@ -1028,3 +1028,9 @@ a { color: inherit; text-decoration: none; }
   word-break: break-all;
   color: var(--ink);
 }
+
+#setup-recovery .field { margin-top: 18px; }
+#setup-recovery .ghost.wide { margin-bottom: 4px; }
+#lock-recovery-form, #lock-form { display: block; }
+#lock-form.hidden, #lock-recovery-form.hidden, #setup-form.hidden, #setup-recovery.hidden { display: none; }
+#lock-form .ghost.wide, #setup-form .btn-primary { margin-top: 10px; }
