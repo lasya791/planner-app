@@ -37,6 +37,7 @@ const state = {
   saveTimer: null,
   retryTimer: null,
   picker: null,
+  keepTabScroll: false,
 };
 
 /* --------------------------------- dates --------------------------------- */
@@ -739,6 +740,8 @@ function route() {
   Array.from(els.tabs.children).forEach((a) => {
     a.classList.toggle('is-on', a.dataset.tab === view);
   });
+  if (state.keepTabScroll) state.keepTabScroll = false;
+  else els.tabs.scrollLeft = 0;
   els.brandYear.textContent = state.cursor.getFullYear();
 
   if (view === 'year') renderYear();
@@ -1581,6 +1584,7 @@ function bindShell() {
     const link = e.target.closest('a[data-tab]');
     if (!link) return;
     e.preventDefault();
+    state.keepTabScroll = true;
     const tab = link.dataset.tab;
     let key = keyFor(tab, state.cursor);
     if (tab === 'week' && recall('week')) key = recall('week');

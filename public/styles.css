@@ -216,7 +216,8 @@ a { color: inherit; text-decoration: none; }
 }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs a {
-  padding: 7px 12px;
+  flex: 0 0 auto;
+  padding: 7px 11px;
   border-radius: 8px;
   font-size: 13px;
   color: var(--muted);
@@ -1004,3 +1005,8 @@ a { color: inherit; text-decoration: none; }
 .habit-streak { font-size: 11.5px; color: var(--accent-ink); }
 .journal-heat rect { shape-rendering: crispEdges; }
 @media (max-width: 900px) { .progress-grid { grid-template-columns: 1fr; } }
+
+@media (max-width: 1120px) {
+  .brand-word { display: none; }
+  .tabs a { padding: 7px 9px; font-size: 12.5px; }
+}
