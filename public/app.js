@@ -1772,8 +1772,10 @@ function habitLineChart(habitList, y, m) {
     if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${H - 6}" class="axis" text-anchor="middle">${d}</text>`);
   }
   const legend = series.map((s) => `<span class="legend-item"><i style="background:${s.color}"></i>${esc(s.name)} <b>${s.total}</b></span>`).join('');
+  const readout = esc(JSON.stringify(series.map((s) => ({ n: s.name, vs: s.pts.map((p) => String(p.v)) }))));
   return `<div class="habit-lines-wrap">
-    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" role="img" aria-label="Days kept so far this month, one line per habit">${grid}${shapes}${xLabels.join('')}</svg>
+    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" data-readout="${readout}" data-days="${days}" data-pad="${L},${R}" role="img" aria-label="Days kept so far this month, one line per habit">${grid}${shapes}${xLabels.join('')}</svg>
+    <p class="chart-readout" hidden></p>
     <div class="legend">${legend}</div>
   </div>`;
 }
@@ -1813,8 +1815,13 @@ function progressLineChart(cfg) {
     if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${H - 6}" class="axis" text-anchor="middle">${d}</text>`);
   }
   const legend = cfg.legend === false ? '' : `<div class="legend">${series.map((sr) => `<span class="legend-item"><i style="background:${sr.color}"></i>${esc(sr.name)}${sr.total != null ? ` <b>${esc(String(sr.total))}</b>` : ''}</span>`).join('')}</div>`;
+  const readout = esc(JSON.stringify(series.map((sr) => ({
+    n: sr.name,
+    vs: sr.pts.map((v) => (v == null ? null : String(cfg.valueLabel ? cfg.valueLabel(v) : v))),
+  }))));
   return `<div class="habit-lines-wrap">
-    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" role="img" aria-label="${esc(cfg.label || 'Progress chart')}">${grid}${lines}${xLabels.join('')}</svg>
+    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" data-readout="${readout}" data-days="${days}" data-pad="${L},${R}" role="img" aria-label="${esc(cfg.label || 'Progress chart')}">${grid}${lines}${xLabels.join('')}</svg>
+    <p class="chart-readout" hidden></p>
     ${legend}
   </div>`;
 }
@@ -2531,6 +2538,27 @@ function bindShell() {
     if (btn) btn.click();
   });
   els.view.addEventListener('input', onInput);
+  // Tapping a chart reads out every line's value for that day, so a phone gets
+  // the same answer a desktop gets by hovering.
+  els.view.addEventListener('click', (e) => {
+    const svg = e.target.closest ? e.target.closest('svg.habit-lines[data-readout]') : null;
+    if (!svg) return;
+    const box = svg.getBoundingClientRect();
+    const view = svg.viewBox.baseVal;
+    const [padL, padR] = (svg.dataset.pad || '38,40').split(',').map(Number);
+    const x = ((e.clientX - box.left) / box.width) * view.width;
+    const days = Number(svg.dataset.days) || 1;
+    const ratio = (x - padL) / Math.max(1, view.width - padL - padR);
+    const day = Math.min(days, Math.max(1, Math.round(ratio * (days - 1)) + 1));
+    let data = [];
+    try { data = JSON.parse(svg.dataset.readout || '[]'); } catch (err) { data = []; }
+    const parts = data.map((s) => `${s.n} ${s.vs[day - 1] == null ? '-' : s.vs[day - 1]}`).join(' · ');
+    const out = svg.parentNode.querySelector('.chart-readout');
+    if (out) {
+      out.textContent = `Day ${day} · ${parts}`;
+      out.hidden = false;
+    }
+  });
   // Scroll events do not bubble, so they are caught on the way down.
   els.view.addEventListener('scroll', (e) => {
     const el = e.target;
