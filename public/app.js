@@ -977,6 +977,13 @@ function route() {
   settleTabs();
   els.brandYear.textContent = state.cursor.getFullYear();
 
+  // Leaving the notes while they are open puts the page back to normal, so the
+  // rest of the planner is never left with a frozen screen.
+  if (view !== 'notes' && state.notesExpanded) {
+    state.notesExpanded = false;
+    document.body.classList.remove('notes-expanded');
+  }
+
   if (view === 'year') renderYear();
   else if (view === 'month') renderMonth();
   else if (view === 'week') renderWeek();
