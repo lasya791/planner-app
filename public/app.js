@@ -487,7 +487,7 @@ function renderTemplates() {
       </div>
     </div>
     <div class="tpl-grid">${cards}</div>
-    <p class="empty-hint">To use one, open a day, week or month and press "Add a template page". A page you add keeps its own answers, and editing the template changes the prompts on every page made from it.</p>`;
+    <p class="empty-hint">To use one, open a day, week or month and press "Add a template page". A page you add is yours to fill in, and it keeps its own answers.</p>`;
 }
 
 function dayHasContent(key) {
