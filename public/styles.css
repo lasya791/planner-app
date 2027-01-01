@@ -1679,8 +1679,8 @@ body.dragging-goal .habit-table tbody tr { cursor: grabbing; }
   /* An empty day still shows which habit it belongs to: a soft wash of the
      habit's own ink with a coloured edge. Older browsers keep the plain
      outline above. */
-  background: color-mix(in srgb, var(--dot) 22%, var(--card));
-  border-color: color-mix(in srgb, var(--dot) 58%, var(--line));
+  background: color-mix(in srgb, var(--dot) 27%, var(--card));
+  border-color: color-mix(in srgb, var(--dot) 62%, var(--line));
   color: transparent;
   font-size: 0;
   padding: 0;
