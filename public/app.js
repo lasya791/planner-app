@@ -1586,7 +1586,12 @@ function money(amount) {
    the expression on the top line, the answer underneath. */
 const calcState = { expr: '', lastExpr: '', result: '0', justEvaluated: false };
 
-function calcDisplay() { return calcState.justEvaluated ? calcState.result : (calcPreview() || '0'); }
+function calcDisplay() {
+  if (calcState.justEvaluated) return calcState.result;
+  const preview = calcPreview();
+  if (preview != null) return preview;
+  return calcState.expr || '0';
+}
 function calcExpression() { return calcState.justEvaluated ? calcState.lastExpr : calcState.expr; }
 
 function calcRound(v) {
