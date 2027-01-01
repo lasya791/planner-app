@@ -2142,6 +2142,9 @@ function onInput(e) {
   if (bind) {
     setPath(state.doc, bind, el.type === 'checkbox' ? el.checked : el.value);
     if (bind.startsWith('days.')) ensureDay(bind.split('.')[1]);
+    // Changing an expense's category can add or remove the "what was it" box,
+    // so the rows are drawn again rather than just the totals.
+    if (bind.startsWith('finance.') && bind.endsWith('.category')) { renderMoney(); return; }
     if (bind.startsWith('finance.')) refreshMoneySummary(bind.split('.')[1]);
     touch();
     return;
