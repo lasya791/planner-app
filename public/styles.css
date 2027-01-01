@@ -1026,7 +1026,6 @@ a { color: inherit; text-decoration: none; }
 .journal-card { position: relative; }
 /* One scratch pad, the same on every day. It keeps its own height and scrolls
    inside itself, so writing a lot never makes the day page taller. */
-.pad-card { display: flex; flex-direction: column; }
 .pad-area {
   height: 340px;
   min-height: 340px;
