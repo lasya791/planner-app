@@ -77,6 +77,23 @@ function dayOfYear(d) {
   const start = new Date(d.getFullYear(), 0, 1);
   return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - start) / 86400000) + 1;
 }
+function isLeapYear(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+function daysInYear(year) {
+  return isLeapYear(year) ? 366 : 365;
+}
+
+// Weeks are ISO 8601: Monday to Sunday, and week 1 is the week holding the
+// first Thursday. That means the days around New Year can belong to the week
+// year of the year before or after, which is why the label names that year
+// only when it differs from the year on the page.
+function weekLabel(d) {
+  const week = isoWeek(d);
+  const weekYear = isoWeekYear(d);
+  return weekYear === d.getFullYear() ? `Week ${week}` : `Week ${week} of ${weekYear}`;
+}
+
 function isoWeekYear(d) {
   const t = new Date(d.getFullYear(), d.getMonth(), d.getDate());
   t.setDate(t.getDate() - ((t.getDay() + 6) % 7) + 3);
@@ -1055,7 +1072,8 @@ function buildPrintPages() {
     document.body.appendChild(measure);
   }
   measure.style.cssText = `position:fixed;left:-10000px;top:0;width:${widthMm}mm;display:block;`;
-  measure.innerHTML = `<div class="p-run"><span>2027 Planner</span><span>page 2 of 2</span></div>` +
+  const runYear = state.cursor.getFullYear();
+  measure.innerHTML = `<div class="p-run"><span>${runYear} Planner</span><span>page 2 of 2</span></div>` +
     atoms.map((a) => a.html).join('');
   const kids = [...measure.children];
   const outer = (el) => {
@@ -1088,7 +1106,7 @@ function buildPrintPages() {
   const total = pages.length;
   return pages.map((idxs, pi) => {
     const run = pi === 0 ? '' :
-      `<div class="p-run"><span>2027 Planner</span><span>page ${pi + 1} of ${total}</span></div>`;
+      `<div class="p-run"><span>${runYear} Planner</span><span>page ${pi + 1} of ${total}</span></div>`;
     const cls = 'p-page' + (overflow.has(pi) ? ' p-overflow' : '');
     return `<div class="${cls}">${run}${idxs.map((j) => atoms[j].html).join('')}</div>`;
   }).join('');
@@ -1641,7 +1659,7 @@ function renderWeek() {
     <div class="page-head">
       <div>
         <h2>${label}</h2>
-        <p class="page-sub">Week ${isoWeek(start)} · ${isoWeekYear(start)}</p>
+        <p class="page-sub">${weekLabel(start)} · ${start.getDate()} ${MONTHS[start.getMonth()]} ${start.getFullYear()} – ${end.getDate()} ${MONTHS[end.getMonth()]} ${end.getFullYear()}</p>
       </div>
       ${periodNav('week', 'Previous week', 'Next week')}
     </div>
@@ -1676,7 +1694,7 @@ function renderDay() {
     <div class="day-head">
       <div>
         <h2>${weekday}, ${d.getDate()} ${MONTHS[d.getMonth()]}</h2>
-        <p class="page-sub">Day ${dayOfYear(d)} of ${d.getFullYear() % 4 === 0 ? 366 : 365} · Week ${isoWeek(d)} · ${isoWeekYear(d)}</p>
+        <p class="page-sub">Day ${dayOfYear(d)} of ${daysInYear(d.getFullYear())} in ${d.getFullYear()} · ${weekLabel(d)}</p>
       </div>
       ${periodNav('day', 'Previous day', 'Next day')}
     </div>
