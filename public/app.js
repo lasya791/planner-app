@@ -3768,7 +3768,18 @@ function watchForUpdates() {
       const res = await fetch('/api/version', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      if (data && data.build && data.build !== loaded) showUpdateBar();
+      if (!data || !data.build || data.build === loaded) return;
+      // A new build is here. Reload straight away once, so the bar is never a
+      // standing fixture; only if that has already been tried this session does
+      // the quiet bar stay, for someone mid-sentence.
+      let tried = false;
+      try { tried = sessionStorage.getItem('planner:reloadedFor') === data.build; } catch (err) { tried = false; }
+      if (!tried) {
+        try { sessionStorage.setItem('planner:reloadedFor', data.build); } catch (err) { /* private mode */ }
+        location.reload();
+        return;
+      }
+      showUpdateBar();
     } catch (err) { /* offline, try again later */ }
   };
   setInterval(check, 120000);

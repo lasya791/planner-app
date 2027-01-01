@@ -4,6 +4,15 @@ const express = require('express');
 const crypto = require('node:crypto');
 const { promisify } = require('node:util');
 const path = require('node:path');
+if (process.env.NODE_ENV === 'production') {
+  const missing = ['DATABASE_URL', 'SESSION_SECRET'].filter((k) => !process.env[k]);
+  if (missing.length) {
+    // Never fall back to a per-process secret or an ephemeral disk in
+    // production: that would silently lose every account on the next boot.
+    throw new Error(`Refusing to start in production without ${missing.join(' and ')}`);
+  }
+}
+
 const store = require('./store');
 
 const scrypt = promisify(crypto.scrypt);
@@ -12,6 +21,36 @@ const app = express();
 app.set('trust proxy', true);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '2mb' }));
+
+// Nothing under /api may be cached by a browser or a proxy: every response is
+// either private data or a live check.
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  next();
+});
+
+// The whole promise is that nobody else can read her writing, and the key lives
+// in page memory, so the browser is told to load nothing but our own files.
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "manifest-src 'self'",
+    "worker-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join('; '));
+  next();
+});
 
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const COOKIE_NAME = 'planner_session';
@@ -439,25 +478,26 @@ function pushLib() {
 
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
-const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'https://planner-neg9.onrender.com';
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || '';
 const PUSH_TICK_KEY = process.env.PUSH_TICK_KEY || '';
 const PUSH_WORKER_URL = process.env.PUSH_WORKER_URL || '';
 const PUSH_READY = !!(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
-if (PUSH_READY) {
+if (PUSH_READY && VAPID_SUBJECT) {
   const lib = pushLib();
   if (lib) lib.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 }
 
 const PUSH_TITLE = 'Your planner is waiting.';
 const PUSH_BODY = "Tap to open today's page.";
-const DEFAULT_TZ = 'Asia/Kolkata';
+// The browser sends its own zone; this is only the fallback when it does not.
+const DEFAULT_TZ = 'UTC';
 const MAX_REMINDERS = 8;
 // A reminder fires once for its day if a check lands inside this window after
 // its time. The window is wide on purpose: the outside scheduler can be late,
 // and a wide window plus the once-a-day record below still sends it only once.
 const DUE_WINDOW_MIN = 60;
 const DEFAULT_REMINDERS = [
-  { id: 'morning', hour: 4, minute: 0, enabled: true },
+  { id: 'morning', hour: 8, minute: 0, enabled: true },
   { id: 'evening', hour: 21, minute: 0, enabled: true },
 ];
 
@@ -772,9 +812,21 @@ const publicDir = path.join(__dirname, 'public');
 // The stamp in every asset URL. On a host that runs several copies of this
 // file at once (Vercel), a per-process stamp would differ between them, so use
 // the deployment's own id there and fall back to the boot time elsewhere.
-const BUILD_ID = (process.env.BUILD_ID
-  || (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7)
-  || Date.now().toString(36));
+// One stamp for the page and for /api/version, the same on every process and
+// every deploy: a hash of the files that ship. A per-boot or per-process stamp
+// made the two disagree, which left the "planner has been updated" bar showing
+// for everyone, for ever.
+const BUILD_ID = (() => {
+  try {
+    const hash = crypto.createHash('sha1');
+    ['server.js', 'public/app.js', 'public/crypto.js', 'public/styles.css', 'public/sw.js'].forEach((rel) => {
+      try { hash.update(require('node:fs').readFileSync(path.join(__dirname, rel))); } catch (err) { /* not shipped here */ }
+    });
+    return hash.digest('hex').slice(0, 7);
+  } catch (err) {
+    return process.env.BUILD_ID || 'dev';
+  }
+})();
 
 // The page itself, with the asset stamp filled in. On a host that serves the
 // files itself (Vercel) this folder is not beside the code, and the page is
@@ -807,6 +859,8 @@ app.use(express.static(publicDir, {
   },
 }));
 }
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 app.get('*', (req, res) => {
   if (!indexHtml) return res.status(404).type('text').send('Not found');
