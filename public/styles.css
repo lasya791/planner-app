@@ -1365,6 +1365,10 @@ body {
 .money-card .add-row { margin-top: 12px; }
 .money-card .ghost { font-size: 12.5px; padding: 6px 12px; border: 1px dashed var(--line); border-radius: 10px; background: transparent; color: var(--soft); }
 .money-note { margin: 12px 0 0; font-size: 13px; color: var(--soft); }
+/* an amount that is not a number is marked, not silently counted as zero */
+.money-row .money-amount.money-bad { border-bottom-color: var(--warn) !important; color: var(--warn); }
+.money-bad-note { margin: 10px 0 0; font-size: 13px; color: var(--warn); }
+.page-note { margin: 0 0 14px; font-size: 13.5px; color: var(--warn); }
 
 .bars { display: grid; gap: 10px; }
 .bar-row { display: grid; grid-template-columns: 92px 1fr 72px; gap: 10px; align-items: center; font-size: 13px; }

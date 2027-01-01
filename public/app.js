@@ -77,6 +77,11 @@ function dayOfYear(d) {
   const start = new Date(d.getFullYear(), 0, 1);
   return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - start) / 86400000) + 1;
 }
+function isoWeekYear(d) {
+  const t = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  t.setDate(t.getDate() - ((t.getDay() + 6) % 7) + 3);
+  return t.getFullYear();
+}
 function isoWeek(d) {
   const t = new Date(d.getFullYear(), d.getMonth(), d.getDate());
   const day = (t.getDay() + 6) % 7;
@@ -487,7 +492,7 @@ function renderTemplates() {
       </div>
     </div>
     <div class="tpl-grid">${cards}</div>
-    <p class="empty-hint">To use one, open a day, week or month and press "Add a template page". A page you add is yours to fill in, and it keeps its own answers.</p>`;
+    <p class="empty-hint">These are the pages you can add. To use one, open a day, week or month and press "Add a template page". Each page you add is yours to fill in and keeps its own answers. The pages themselves are fixed, so there is nothing here to edit.</p>`;
 }
 
 function dayHasContent(key) {
@@ -577,13 +582,30 @@ async function flush(keepalive) {
 
 /* ---------------------------------- api ---------------------------------- */
 
-async function api(method, url, body) {
-  const res = await fetch(url, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    credentials: 'same-origin',
-    body: body ? JSON.stringify(body) : undefined,
-  });
+async function api(method, url, body, opts) {
+  // A request that never comes back must not leave a button dead: every call
+  // gives up after a fixed time and says so, and auth waits longer because a
+  // free instance can take half a minute to wake up.
+  const ms = (opts && opts.timeoutMs) || 25000;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      credentials: 'same-origin',
+      body: body ? JSON.stringify(body) : undefined,
+      signal: ctrl.signal,
+    });
+  } catch (err) {
+    if (err && (err.name === 'AbortError' || err.name === 'TypeError')) {
+      throw new Error('The server did not answer in time. Check your connection and try again.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   let data = null;
   try { data = await res.json(); } catch (err) { data = null; }
   if (!res.ok) {
@@ -619,13 +641,15 @@ function bindAuth() {
     submit.disabled = true;
     submit.textContent = authMode === 'signup' ? 'Creating…' : 'Signing in…';
     try {
-      await api('POST', authMode === 'signup' ? '/api/signup' : '/api/login', { email, password });
+      await api('POST', authMode === 'signup' ? '/api/signup' : '/api/login', { email, password }, { timeoutMs: 60000 });
       state.email = email.toLowerCase();
       document.getElementById('auth-password').value = '';
       await openPlanner();
     } catch (err) {
-      errorEl.textContent = err.message;
+      errorEl.textContent = (err && err.message) || 'Something went wrong. Try again.';
       errorEl.hidden = false;
+    } finally {
+      // Whatever happened, the button comes back.
       submit.disabled = false;
       submit.textContent = authMode === 'signup' ? 'Create account' : 'Sign in';
     }
@@ -1020,6 +1044,27 @@ function nav(view, key) {
   else location.hash = target;
 }
 
+// A date has to be a date. 31 February is not quietly turned into 3 March: it
+// becomes the last day of that month and the page says so.
+function validYear(y) { return Number.isInteger(y) && y >= 1900 && y <= 2200; }
+
+function parseDayKey(key) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ''));
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (!validYear(y) || mo < 1 || mo > 12 || d < 1) return null;
+  const dim = daysInMonth(y, mo - 1);
+  const day = Math.min(d, dim);
+  return {
+    date: new Date(y, mo - 1, day),
+    snapped: d > dim,
+    asked: `${d} ${MONTHS[mo - 1]} ${y}`,
+    shown: `${day} ${MONTHS[mo - 1]} ${y}`,
+  };
+}
+
 function route() {
   // A hash can change before the planner has been read and unlocked - a tap on
   // a tab during the load, or a link opened straight to a month. Drawing then
@@ -1038,12 +1083,25 @@ function route() {
   state.lastWhere = where;
   state.view = view;
 
+  state.routeNote = '';
   if (view === 'day' || view === 'week') {
-    state.cursor = key ? fromKey(key) : new Date();
+    const asked = key ? parseDayKey(key) : null;
+    if (!key) state.cursor = new Date();
+    else if (!asked) { state.cursor = new Date(); state.routeNote = 'That is not a real date, so here is today.'; }
+    else {
+      state.cursor = asked.date;
+      if (asked.snapped) state.routeNote = `${asked.asked} does not exist, so this is ${asked.shown}.`;
+    }
   } else if (view === 'month' || view === 'habits' || view === 'money' || view === 'progress') {
-    state.cursor = key ? fromKey(`${key}-01`) : new Date();
+    const asked = key ? parseDayKey(`${key}-01`) : null;
+    if (!key) state.cursor = new Date();
+    else if (!asked) { state.cursor = new Date(); state.routeNote = 'That is not a real month, so here is this one.'; }
+    else state.cursor = asked.date;
   } else if (view === 'year') {
-    state.cursor = key ? new Date(Number(key), 0, 1) : new Date();
+    const y = Number(key);
+    if (!key) state.cursor = new Date();
+    else if (validYear(y)) state.cursor = new Date(y, 0, 1);
+    else { state.cursor = new Date(); state.routeNote = 'That is not a year, so here is this one.'; }
   } else {
     state.cursor = new Date();
   }
@@ -1072,6 +1130,12 @@ function route() {
   growAll(els.view);
   applyRuleMetrics(els.view);
   refreshScrollCues(els.view);
+  if (state.routeNote) {
+    const note = document.createElement('p');
+    note.className = 'page-note';
+    note.textContent = state.routeNote;
+    els.view.prepend(note);
+  }
   if (!sameView) window.scrollTo({ top: 0 });
 }
 
@@ -1228,7 +1292,7 @@ function renderWeek() {
     <div class="page-head">
       <div>
         <h2>${label}</h2>
-        <p class="page-sub">Week ${isoWeek(start)} · ${start.getFullYear()}</p>
+        <p class="page-sub">Week ${isoWeek(start)} · ${isoWeekYear(start)}</p>
       </div>
       ${periodNav('week', 'Previous week', 'Next week')}
     </div>
@@ -1263,7 +1327,7 @@ function renderDay() {
     <div class="day-head">
       <div>
         <h2>${weekday}, ${d.getDate()} ${MONTHS[d.getMonth()]}</h2>
-        <p class="page-sub">Day ${dayOfYear(d)} of ${d.getFullYear() % 4 === 0 ? 366 : 365} · Week ${isoWeek(d)} · ${d.getFullYear()}</p>
+        <p class="page-sub">Day ${dayOfYear(d)} of ${d.getFullYear() % 4 === 0 ? 366 : 365} · Week ${isoWeek(d)} · ${isoWeekYear(d)}</p>
       </div>
       ${periodNav('day', 'Previous day', 'Next day')}
     </div>
@@ -1783,15 +1847,48 @@ function moneyMonth(key) {
   return m;
 }
 
+// Only a plain number counts. "abc", "1e5" and a 21-digit string are not
+// quietly read as something else: they come back as NaN and the row says so.
 function moneyNumber(v) {
-  const n = Number(String(v == null ? '' : v).replace(/[^0-9.\-]/g, ''));
-  return Number.isFinite(n) ? n : 0;
+  const raw = String(v == null ? '' : v).trim().replace(/,/g, '');
+  if (!raw) return 0;
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(raw)) return NaN;
+  const digits = raw.replace(/[^0-9]/g, '').replace(/^0+/, '');
+  if (digits.length > 15) return NaN;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function moneySum(list) {
+  return (list || []).reduce((t, r) => {
+    const n = moneyNumber(r.amount);
+    return Number.isFinite(n) ? t + n : t;
+  }, 0);
+}
+
+// Marks every amount that is not a number and says how many were left out.
+function moneyProblems() {
+  let bad = 0;
+  document.querySelectorAll('.money-row .money-amount').forEach((el) => {
+    const wrong = el.value.trim() !== '' && !Number.isFinite(moneyNumber(el.value));
+    el.classList.toggle('money-bad', wrong);
+    el.setAttribute('aria-invalid', wrong ? 'true' : 'false');
+    if (wrong) bad += 1;
+  });
+  const note = document.querySelector('.money-bad-note');
+  if (note) {
+    note.hidden = bad === 0;
+    note.textContent = bad === 1
+      ? '1 amount is not a number, so it is not counted.'
+      : `${bad} amounts are not numbers, so they are not counted.`;
+  }
+  return bad;
 }
 
 function moneyTotals(m) {
-  const income = m.income.reduce((t, r) => t + moneyNumber(r.amount), 0);
-  const bills = m.bills.reduce((t, r) => t + moneyNumber(r.amount), 0);
-  const expenses = m.expenses.reduce((t, r) => t + moneyNumber(r.amount), 0);
+  const income = moneySum(m.income);
+  const bills = moneySum(m.bills);
+  const expenses = moneySum(m.expenses);
   return { income, bills, expenses, out: bills + expenses, left: income - bills - expenses };
 }
 
@@ -2013,6 +2110,14 @@ function refreshMoneySummary(monthKey) {
     cells[3].textContent = money(t.left);
     cells[3].className = `sum-value ${t.left < 0 ? 'neg' : 'pos'}`;
   }
+  // The card headers show the same numbers, so they move in the same keystroke.
+  const heads = document.querySelectorAll('.money-card .card-count');
+  if (heads.length >= 3) {
+    heads[0].textContent = money(t.income);
+    heads[1].textContent = money(t.bills);
+    heads[2].textContent = money(t.expenses);
+  }
+  moneyProblems();
 }
 
 function renderMoney() {
@@ -2098,6 +2203,7 @@ function renderMoney() {
       <div><span class="sum-label">Bills</span><span class="sum-value">${money(t.bills)}</span></div>
       <div><span class="sum-label">Expenses</span><span class="sum-value">${money(t.expenses)}</span></div>
       <div><span class="sum-label">Left</span><span class="sum-value ${t.left < 0 ? 'neg' : 'pos'}">${money(t.left)}</span></div>
+      <p class="money-bad-note" hidden></p>
     </div>
     <div class="money-grid">
       ${moneyTable('Income', m.income, 'income', 'income', key, t.income)}
@@ -2113,6 +2219,7 @@ function renderMoney() {
   growAll(els.view);
   applyRuleMetrics(els.view);
   refreshScrollCues(els.view);
+  moneyProblems();
 }
 
 // One line per habit across the month: the line is the number of days she has
