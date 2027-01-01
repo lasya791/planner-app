@@ -1297,7 +1297,9 @@ function renderJournal() {
     <div id="journal-list" class="stack">${journalListHTML(entries)}</div>`;
 }
 
-const HABIT_DOTS = ['var(--dot-coral)', 'var(--dot-lilac)', 'var(--gold)', 'var(--sage)', 'var(--olive)', 'var(--accent)'];
+// Ten muted inks, each clearly its own colour, so no two habits read as one
+// and the set never repeats itself on a page of seven.
+const HABIT_DOTS = ['var(--dot-1)', 'var(--dot-2)', 'var(--dot-3)', 'var(--dot-4)', 'var(--dot-5)', 'var(--dot-6)', 'var(--dot-7)', 'var(--dot-8)', 'var(--dot-9)', 'var(--dot-10)'];
 function habitColor(i) { return HABIT_DOTS[i % HABIT_DOTS.length]; }
 
 function habitCount(habit, monthKey, total) {
@@ -1874,7 +1876,7 @@ function renderMoney() {
     </div>`;
 
   if (mode === 'graph') {
-    const catColor = (c) => (c === 'Bills' ? 'var(--accent)' : c === 'Food' ? 'var(--dot-coral)' : c === 'Travel' ? 'var(--olive)' : c === 'Study' ? 'var(--sage)' : c === 'Fun' ? 'var(--dot-lilac)' : 'var(--muted)');
+    const catColor = (c) => (c === 'Bills' ? 'var(--dot-2)' : c === 'Food' ? 'var(--dot-1)' : c === 'Travel' ? 'var(--dot-4)' : c === 'Study' ? 'var(--dot-3)' : c === 'Fun' ? 'var(--dot-6)' : 'var(--dot-9)');
     const catTotals = new Map();
     // Bills belong in this chart too: they are money that went out, and leaving
     // them out made the graph disagree with the totals above it.
@@ -1907,11 +1909,11 @@ function renderMoney() {
         <section class="card">
           <div class="card-head-row"><h3 class="card-title">In and out this month</h3><span class="card-count">${label}</span></div>
           ${moneyBars([
-            { label: 'In', value: t.income, color: 'var(--sage)' },
-            { label: 'Bills', value: t.bills, color: 'var(--accent)' },
-            { label: 'Expenses', value: t.expenses, color: 'var(--dot-coral)' },
-            { label: 'Out', value: t.out, color: 'var(--leather)' },
-            { label: 'Left', value: Math.max(0, t.left), color: 'var(--olive)' },
+            { label: 'In', value: t.income, color: 'var(--dot-8)' },
+            { label: 'Bills', value: t.bills, color: 'var(--dot-2)' },
+            { label: 'Expenses', value: t.expenses, color: 'var(--dot-1)' },
+            { label: 'Out', value: t.out, color: 'var(--dot-9)' },
+            { label: 'Left', value: Math.max(0, t.left), color: 'var(--dot-3)' },
           ])}
           <p class="money-note">${t.left < 0 ? `You are ${money(Math.abs(t.left))} over this month.` : `${money(t.left)} left of ${money(t.income)}.`}</p>
         </section>
