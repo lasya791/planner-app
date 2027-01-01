@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#3b2517" />
+<meta name="build" content="__V__" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>Planner</title>
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="apple-touch-icon" href="/icon-192.png" />
+<link rel="stylesheet" href="/styles.css?v=__V__" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23fbf8f2'/%3E%3Crect x='16' y='14' width='32' height='36' rx='4' fill='none' stroke='%237f8f74' stroke-width='3'/%3E%3Cpath d='M23 14v-4M41 14v-4M16 24h32' stroke='%237f8f74' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+</head>
+<body>
+
+<div id="auth" class="auth hidden">
+  <div class="auth-card">
+    <div class="auth-mark">2027</div>
+    <h1>Your planner</h1>
+    <p class="auth-sub">Sign in and everything you wrote comes back exactly where you left it.</p>
+
+    <div class="auth-tabs" role="tablist">
+      <button class="auth-tab is-on" data-auth-mode="login" type="button">Sign in</button>
+      <button class="auth-tab" data-auth-mode="signup" type="button">Create account</button>
+    </div>
+
+    <form id="auth-form" autocomplete="on">
+      <label class="field">
+        <span>Email</span>
+        <input id="auth-email" name="email" type="email" inputmode="email" autocomplete="email" required placeholder="you@example.com" />
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input id="auth-password" name="password" type="password" autocomplete="current-password" required minlength="8" placeholder="at least 8 characters" />
+      </label>
+      <p id="auth-error" class="auth-error" hidden></p>
+      <button id="auth-submit" class="btn-primary" type="submit">Sign in</button>
+      <p class="auth-note">One account, all your devices. Nothing to install.</p>
+    </form>
+  </div>
+</div>
+
+<div id="lock" class="auth hidden">
+  <div class="auth-card">
+    <div class="auth-mark">2027</div>
+    <h1>Unlock your planner</h1>
+    <p class="auth-sub">What you write is encrypted in this browser. Your passphrase opens it.</p>
+    <form id="lock-form">
+      <label class="field">
+        <span>Passphrase</span>
+        <input id="lock-pass" type="password" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" required placeholder="your passphrase" />
+      </label>
+      <p id="lock-error" class="auth-error" hidden></p>
+      <button id="lock-go" class="btn-primary" type="submit">Unlock</button>
+      <button id="lock-recovery-toggle" class="ghost wide" type="button">Use my recovery key instead</button>
+    </form>
+    <form id="lock-recovery-form" class="hidden">
+      <label class="field">
+        <span>Recovery key</span>
+        <input id="lock-recovery" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-..." />
+      </label>
+      <p id="lock-recovery-error" class="auth-error" hidden></p>
+      <button id="lock-recovery-go" class="btn-primary" type="submit">Open with recovery key</button>
+      <button id="lock-back" class="ghost wide" type="button">Back to passphrase</button>
+    </form>
+  </div>
+</div>
+
+<div id="rekey" class="auth hidden">
+  <div class="auth-card">
+    <div class="auth-mark">2027</div>
+    <h1>Change your passphrase</h1>
+    <p class="auth-sub">Your writing stays as it is. Only the key that opens it changes, and your recovery key keeps working.</p>
+    <form id="rekey-form">
+      <label class="field">
+        <span>Current passphrase</span>
+        <input id="rekey-current" type="password" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" required placeholder="the one you use now" />
+      </label>
+      <label class="field">
+        <span>New passphrase</span>
+        <input id="rekey-new" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="at least 8 characters" />
+      </label>
+      <label class="field">
+        <span>New passphrase again</span>
+        <input id="rekey-new2" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="same again" />
+      </label>
+      <p id="rekey-error" class="auth-error" hidden></p>
+      <button id="rekey-go" class="btn-primary" type="submit">Change it</button>
+      <button id="rekey-cancel" class="ghost wide" type="button">Cancel</button>
+    </form>
+  </div>
+</div>
+
+<div id="setup" class="auth hidden">
+  <div class="auth-card">
+    <div class="auth-mark">2027</div>
+    <h1>Lock your planner</h1>
+    <p class="auth-sub">Everything you write is encrypted in this browser before it is saved. Nobody else can read it, not even the people running the server.</p>
+    <form id="setup-form">
+      <label class="field">
+        <span>Passphrase</span>
+        <input id="setup-pass" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="at least 8 characters" />
+      </label>
+      <label class="field">
+        <span>Passphrase again</span>
+        <input id="setup-pass2" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="same again" />
+      </label>
+      <p id="setup-error" class="auth-error" hidden></p>
+      <button id="setup-go" class="btn-primary" type="submit">Create my key</button>
+      <p class="auth-note">Use a passphrase you do not use anywhere else. It is separate from your login password.</p>
+    </form>
+    <div id="setup-recovery" class="hidden">
+      <p class="auth-sub">Write this down now. It is shown once, and it is the only other way in.</p>
+      <p id="recovery-key" class="recovery-key"></p>
+      <button id="copy-recovery" class="ghost wide" type="button">Copy recovery key</button>
+      <label class="field">
+        <span>Type the last four characters to prove you saved it</span>
+        <input id="recovery-confirm" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" maxlength="4" placeholder="XXXX" />
+      </label>
+      <p id="recovery-error" class="auth-error" hidden></p>
+      <button id="recovery-go" class="btn-primary" type="button" disabled>Finish and open my planner</button>
+      <p class="auth-note">If you lose both the passphrase and this key, nobody can recover the writing. That is what keeps everyone else out.</p>
+    </div>
+  </div>
+</div>
+
+<div id="app" class="app hidden">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/day" data-goto="today">
+        <span class="brand-year" id="brand-year">2027</span>
+        <span class="brand-word">planner</span>
+      </a>
+
+      <nav class="tabs" id="tabs">
+        <a data-tab="year" href="#/year">Year</a>
+        <a data-tab="month" href="#/month">Month</a>
+        <a data-tab="week" href="#/week">Week</a>
+        <a data-tab="day" href="#/day">Day</a>
+        <a data-tab="journal" href="#/journal">Journal</a>
+        <a data-tab="habits" href="#/habits">Habits</a>
+        <a data-tab="notes" href="#/notes">Notes</a>
+        <a data-tab="templates" href="#/templates">Templates</a>
+        <a data-tab="money" href="#/money">Money</a>
+        <a data-tab="progress" href="#/progress">Progress</a>
+      </nav>
+
+      <div class="topbar-right">
+        <span id="save-state" class="save" data-state="saved">Saved</span>
+        <button id="today-btn" class="ghost" type="button">Today</button>
+        <button id="theme-btn" class="ghost theme" type="button" aria-label="Switch theme">Dark</button>
+        <button id="account-btn" class="ghost account" type="button" aria-expanded="false">Account</button>
+      </div>
+    </div>
+    <div id="account-menu" class="account-menu hidden">
+      <div class="account-email" id="account-email"></div>
+      <div class="remind hidden">
+        <div class="remind-head">Reminders</div>
+        <p class="remind-note" id="remind-note">Checking…</p>
+        <button id="remind-btn" class="ghost wide hidden" type="button">Turn reminders on</button>
+        <button id="install-btn" class="ghost wide hidden" type="button">Install the app</button>
+      </div>
+      <button id="lock-now-btn" class="ghost wide" type="button">Lock now</button>
+      <button id="change-pass-btn" class="ghost wide" type="button">Change passphrase</button>
+      <button id="export-enc-btn" class="ghost wide" type="button">Encrypted backup</button>
+      <button id="export-btn" class="ghost wide" type="button">Readable backup (not encrypted)</button>
+      <button id="pdf-btn" class="ghost wide" type="button">Print-ready PDF</button>
+      <label class="ghost wide file-btn" for="import-file">Import a backup</label>
+      <input id="import-file" type="file" accept="application/json,.json" hidden />
+      <button id="signout" class="ghost wide" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner hidden"></div>
+  <main id="view" class="view"></main>
+</div>
+
+<div id="remind-sheet" class="sheet hidden" aria-hidden="true">
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h3>Reminders</h3>
+      <button id="remind-close" class="del" type="button" aria-label="Close">×</button>
+    </div>
+    <div class="sheet-body">
+      <p class="remind-lead" id="remind-lead"></p>
+      <div id="remind-list" class="remind-list"></div>
+      <button id="remind-add" class="ghost wide" type="button">Add a time</button>
+      <p class="remind-foot" id="remind-foot"></p>
+      <button id="remind-master" class="ghost wide" type="button">Turn reminders on</button>
+    </div>
+  </div>
+</div>
+
+<div id="picker" class="sheet hidden">
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h3 id="picker-title">Add a page</h3>
+      <button id="picker-close" class="del" type="button" aria-label="Close">×</button>
+    </div>
+    <div id="picker-body" class="sheet-body"></div>
+  </div>
+</div>
+
+<script src="/crypto.js?v=__V__"></script>
+<script src="/app.js?v=__V__"></script>
+<div id="print-doc" class="p-scope" aria-hidden="true"></div>
+</body>
+</html>

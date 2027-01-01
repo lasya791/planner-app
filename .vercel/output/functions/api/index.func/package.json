@@ -1,0 +1,19 @@
+{
+  "name": "planner-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A calm 2027 digital planner that works in any browser",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "pdf-lib": "^1.17.1",
+    "pg": "^8.23.1",
+    "web-push": "^4.0.0"
+  }
+}

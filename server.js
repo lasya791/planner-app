@@ -420,7 +420,22 @@ app.put('/api/doc', requireUser, async (req, res) => {
 // times she picked and her timezone, and nothing else, so it never needs to
 // read a single word she wrote.
 
-const webpush = require('web-push');
+// Loaded only when the reminder feature is configured. Reminders are switched
+// off in the app, and a host that only runs the planner should never pay for
+// this at start-up (and some runtimes cannot require it at all).
+let webpush = null;
+let webpushLoaded = false;
+function pushLib() {
+  if (webpushLoaded) return webpush;
+  webpushLoaded = true;
+  try {
+    webpush = require('web-push');
+  } catch (err) {
+    console.error('web-push unavailable', err && err.message);
+    webpush = null;
+  }
+  return webpush;
+}
 
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
@@ -429,7 +444,8 @@ const PUSH_TICK_KEY = process.env.PUSH_TICK_KEY || '';
 const PUSH_WORKER_URL = process.env.PUSH_WORKER_URL || '';
 const PUSH_READY = !!(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
 if (PUSH_READY) {
-  webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+  const lib = pushLib();
+  if (lib) lib.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 }
 
 const PUSH_TITLE = 'Your planner is waiting.';
@@ -686,7 +702,9 @@ app.post('/api/push/due', async (req, res) => {
           url: '/#/day',
         });
         try {
-          await webpush.sendNotification(record.sub, payload, { TTL: 3600, urgency: 'high', timeout: 10000 });
+          const lib = pushLib();
+          if (!lib) throw new Error('push library unavailable');
+          await lib.sendNotification(record.sub, payload, { TTL: 3600, urgency: 'high', timeout: 10000 });
           await store.updateJSON(pushPath(user.id), (draft) => {
             if (!draft || !draft.sub) return draft;
             draft.lastTryAt = now;
@@ -757,10 +775,20 @@ const publicDir = path.join(__dirname, 'public');
 const BUILD_ID = (process.env.BUILD_ID
   || (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7)
   || Date.now().toString(36));
-const indexHtml = require('node:fs')
-  .readFileSync(path.join(publicDir, 'index.html'), 'utf8')
-  .replace(/__V__/g, BUILD_ID);
 
+// The page itself, with the asset stamp filled in. On a host that serves the
+// files itself (Vercel) this folder is not beside the code, and the page is
+// served from there instead, so a missing file must not stop the app booting.
+let indexHtml = null;
+try {
+  indexHtml = require('node:fs')
+    .readFileSync(path.join(publicDir, 'index.html'), 'utf8')
+    .replace(/__V__/g, BUILD_ID);
+} catch (err) {
+  indexHtml = null;
+}
+
+if (require('node:fs').existsSync(publicDir)) {
 app.use(express.static(publicDir, {
   index: false,
   etag: true,
@@ -778,9 +806,12 @@ app.use(express.static(publicDir, {
     }
   },
 }));
+}
+
 app.get('*', (req, res) => {
+  if (!indexHtml) return res.status(404).type('text').send('Not found');
   res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-  res.type('html').send(indexHtml);
+  return res.type('html').send(indexHtml);
 });
 
 async function purgeTestUsers() {
