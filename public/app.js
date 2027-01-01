@@ -961,6 +961,21 @@ function refreshScrollCues(root) {
   const scope = root || els.view;
   if (!scope || !scope.querySelectorAll) return;
   scope.querySelectorAll('.scroll-list').forEach((el) => {
+    // The box ends on a whole row: a row sliced by the card edge reads as a
+    // fault, so the cap is rounded down to the row pitch of this list.
+    if (!el.dataset.cap) el.dataset.cap = getComputedStyle(el).maxHeight;
+    const capPx = parseFloat(el.dataset.cap);
+    const kids = Array.from(el.children).slice(0, 3);
+    if (capPx > 0 && kids.length) {
+      const rowH = Math.max(...kids.map((k) => {
+        const st = getComputedStyle(k);
+        return k.getBoundingClientRect().height + parseFloat(st.marginTop || 0) + parseFloat(st.marginBottom || 0);
+      }));
+      if (rowH > 4) {
+        const fit = Math.max(1, Math.floor(capPx / rowH));
+        el.style.maxHeight = `${Math.round(fit * rowH)}px`;
+      }
+    }
     const more = el.scrollHeight > el.clientHeight + 1;
     el.classList.toggle('is-scrollable', more);
     el.classList.toggle('is-at-bottom', el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
