@@ -3052,3 +3052,23 @@ select,
   background-position: right 10px center;
   background-size: 12px 8px;
 }
+
+/* ---- the tag overlaps the card edge; the count never goes with it -------
+   The header row stays in the card where it belongs, the card gains a little
+   headroom, and only the tag is lifted over the edge. So the count can never
+   end up under a tag, at any width. */
+.card { padding-top: 36px; }
+.card-head-row,
+.block-head { margin-top: 0; margin-bottom: 14px; align-items: center; }
+.card-title,
+[data-theme="dark"] .card-title { margin-top: -28px; }
+.card-head-row .card-count,
+.block-head .card-count { position: static; }
+
+@media (max-width: 720px) {
+  .card { padding-top: 30px; }
+  .card-head-row,
+  .block-head { margin-top: 0; margin-bottom: 10px; }
+  .card-title,
+  [data-theme="dark"] .card-title { margin-top: -24px; }
+}
