@@ -38,6 +38,14 @@ const state = {
   keyring: null,
   sealed: null,
   legacyPlaintext: false,
+  // The savedAt of the copy this tab started from. Sent with every save so the
+  // server can say "someone else saved since then" instead of overwriting it.
+  baseSavedAt: 0,
+  // How much there was when this tab opened, so a save that would wipe the
+  // planner down to nothing asks first instead of quietly replacing it.
+  baselineSize: 0,
+  shrinkOk: false,
+  bannerKind: null,
   recoveryText: null,
   view: 'day',
   cursor: new Date(),
@@ -221,7 +229,8 @@ function ensureMonth(key) {
 }
 
 function ensureDay(key) {
-  if (!state.doc.days[key]) state.doc.days[key] = { plan: '', top: [], notes: '', gratitude: '' };
+  // New days carry no `notes` field at all: the journal is where writing goes.
+  if (!state.doc.days[key]) state.doc.days[key] = { plan: '', top: [], gratitude: '' };
   const d = state.doc.days[key];
   if (!Array.isArray(d.top)) d.top = [];
   // She decides how many things a day holds. The first time a day is opened it
@@ -240,7 +249,13 @@ function ensureDay(key) {
   if (typeof d.journal.text !== 'string') d.journal.text = '';
   if (typeof d.journal.mood !== 'string') d.journal.mood = '';
   if (typeof d.evening !== 'string') d.evening = '';
-  if (!d.journal.text.trim() && (d.notes || '').trim()) d.journal.text = d.notes;
+  // Days written before the journal existed kept their words in `notes`. Those
+  // are moved across and the old field is cleared, so the same paragraph cannot
+  // print under both headings.
+  if (!d.journal.text.trim() && (d.notes || '').trim()) {
+    d.journal.text = d.notes;
+    d.notes = '';
+  }
   return d;
 }
 
@@ -638,13 +653,30 @@ function touch() {
 async function flush(keepalive) {
   clearTimeout(state.saveTimer);
   if (!state.dirty || state.inflight || !state.doc) return;
+  // One guard against the worst loss there is: an empty planner that looks
+  // saved. If almost everything has vanished since this tab opened, ask before
+  // sending, because the server copy is about to be replaced.
+  const docLen = JSON.stringify(state.doc).length;
+  const emptied = state.baselineSize > 8000 && docLooksEmpty(state.doc);
+  if (state.dek && !state.shrinkOk && (emptied || (state.baselineSize > 8000 && docLen < state.baselineSize * 0.25))) {
+    state.paused = true;
+    setSave('error');
+    const goOn = window.confirm('This would replace almost everything in your planner with an almost empty one.\n\nIf that is not what you meant, choose Cancel: nothing will be saved and the planner on the server stays as it is.\n\nSave it anyway?');
+    if (!goOn) {
+      showBannerAction('Not saved: this copy is almost empty compared with the planner on the server, so it was left alone. Reload to bring the full copy back.', 'Reload', () => { location.reload(); });
+      return;
+    }
+    state.shrinkOk = true;
+    state.paused = false;
+  }
   state.inflight = true;
   setSave('saving');
+  let sealedBody = null;
   try {
     const body = state.dek
-      ? { sealed: await cryptoLib().encryptDoc(state.dek, state.doc) }
+      ? { sealed: await cryptoLib().encryptDoc(state.dek, state.doc), baseSavedAt: state.baseSavedAt || 0 }
       : { doc: state.doc };
-    if (state.dek) savePending(body.sealed);
+    sealedBody = state.dek ? body.sealed : null;
     const res = await fetch(state.dek ? '/api/sealed' : '/api/doc', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -652,17 +684,38 @@ async function flush(keepalive) {
       keepalive: Boolean(keepalive),
       body: JSON.stringify(body),
     });
+    if (res.status === 409 && state.dek) {
+      // Another tab or another device saved after this one loaded. Nothing is
+      // overwritten and nothing is thrown away: she picks which copy wins.
+      const info = await res.json().catch(() => null);
+      if (info && info.code === 'stale') {
+        state.paused = true;
+        setSave('error');
+        savePending(sealedBody);
+        conflictBanner(info.savedAt);
+        return;
+      }
+    }
     if (!res.ok) {
       const failed = new Error('save failed');
       failed.status = res.status;
       throw failed;
     }
+    const answer = await res.json().catch(() => null);
+    if (answer && answer.savedAt) state.baseSavedAt = answer.savedAt;
     state.dirty = false;
     state.paused = false;
+    state.baselineSize = Math.max(state.baselineSize, docLen);
     if (state.dek) clearPending();
     setSave('saved');
+    if (state.bannerKind === 'toolarge') { state.bannerKind = null; hideBanner(); }
     mirror();
+    try { localStorage.setItem('planner:saved', String(Date.now())); } catch (err) { /* private mode */ }
   } catch (err) {
+    // A change that never reached the server is kept on this device, encrypted,
+    // so a dropped connection or a closed tab cannot lose it. A change that is
+    // on its way is not written again on every keystroke.
+    if (sealedBody) savePending(sealedBody);
     setSave('error');
     clearTimeout(state.retryTimer);
     const status = err && err.status;
@@ -675,7 +728,8 @@ async function flush(keepalive) {
     }
     if (status === 413) {
       state.paused = true;
-      showBannerAction('That change is too large to save. Nothing was lost that was already saved, but the newest change did not go in.', 'Dismiss', () => { state.paused = false; hideBanner(); });
+      state.bannerKind = 'toolarge';
+      showBannerAction('That change is too large to save. Nothing was lost that was already saved, but the newest change did not go in.', 'Dismiss', () => { state.paused = false; state.bannerKind = null; hideBanner(); });
       return;
     }
     state.retryTimer = setTimeout(() => flush(), 4000);
@@ -816,6 +870,43 @@ function showBannerAction(text, label, action) {
   els.banner.classList.remove('hidden');
 }
 
+// Two copies of the planner exist: this tab's and the one the server holds.
+// Neither is discarded. "Keep this tab" saves over the other, and the copy it
+// replaces goes into Earlier saves, so even that choice can be undone.
+function conflictBanner(serverSavedAt) {
+  els.banner.textContent = '';
+  const span = document.createElement('span');
+  span.textContent = 'This planner was changed somewhere else since this tab opened it. Your change here is on this device and has not been sent.';
+  els.banner.appendChild(span);
+  const keep = document.createElement('button');
+  keep.type = 'button';
+  keep.className = 'banner-btn';
+  keep.textContent = 'Keep this tab';
+  keep.addEventListener('click', () => {
+    state.baseSavedAt = Number(serverSavedAt) || 0;
+    state.paused = false;
+    hideBanner();
+    state.dirty = true;
+    flush();
+  });
+  const load = document.createElement('button');
+  load.type = 'button';
+  load.className = 'banner-btn';
+  load.textContent = 'Load the other copy';
+  load.addEventListener('click', () => { location.reload(); });
+  els.banner.appendChild(keep);
+  els.banner.appendChild(load);
+  els.banner.classList.remove('hidden');
+}
+
+// Re-reads which version the server holds, for the "keep this tab" choice.
+async function syncBase() {
+  try {
+    const live = await api('GET', '/api/sealed');
+    if (live && live.savedAt) state.baseSavedAt = live.savedAt;
+  } catch (err) { /* the next save will say the same thing again */ }
+}
+
 function cryptoLib() {
   return window.PlannerCrypto;
 }
@@ -863,7 +954,7 @@ async function migrateToSealed(preferred) {
   try { plainDoc = (await api('GET', '/api/doc')).doc; } catch (err) { plainDoc = null; }
   const source = normaliseDoc(preferred || plainDoc || emptyDoc());
   const sealed = await cryptoLib().encryptDoc(state.dek, source);
-  await api('PUT', '/api/sealed', { sealed });
+  await api('PUT', '/api/sealed', { sealed, baseSavedAt: state.baseSavedAt || 0 });
   const check = await api('GET', '/api/sealed');
   const round = await cryptoLib().decryptDoc(state.dek, check.sealed);
   if (JSON.stringify(round) !== JSON.stringify(source)) {
@@ -871,6 +962,7 @@ async function migrateToSealed(preferred) {
   }
   await api('DELETE', '/api/plaintext');
   state.sealed = check.sealed;
+  state.baseSavedAt = check.savedAt || state.baseSavedAt || 0;
   state.legacyPlaintext = false;
   return round;
 }
@@ -883,10 +975,13 @@ async function openWithKey(unlocked) {
     const enc = await api('GET', '/api/sealed');
     state.sealed = (enc && enc.sealed) || null;
     if (enc && enc.keyring) state.keyring = enc.keyring;
+    if (enc && enc.savedAt) state.baseSavedAt = enc.savedAt;
   }
   if (state.sealed) doc = await cryptoLib().decryptDoc(state.dek, state.sealed);
   if (state.legacyPlaintext) doc = await migrateToSealed(doc);
   state.doc = normaliseDoc(doc || emptyDoc());
+  state.baselineSize = JSON.stringify(state.doc).length;
+  state.shrinkOk = false;
   const unsent = await takePending();
   if (unsent) state.doc = unsent;
   mirror();
@@ -922,6 +1017,7 @@ async function openPlanner() {
   if (enc && enc.keyring) {
     state.keyring = enc.keyring;
     state.sealed = enc.sealed;
+    state.baseSavedAt = enc.savedAt || 0;
     state.legacyPlaintext = !!enc.legacyPlaintext;
     showLock();
     return;
@@ -942,6 +1038,8 @@ async function openPlanner() {
     }
   }
   state.doc = normaliseDoc(doc);
+  state.baselineSize = JSON.stringify(state.doc).length;
+  state.shrinkOk = false;
   mirror();
   if (!cryptoLib() || !cryptoLib().available) {
     enterApp();
@@ -949,6 +1047,143 @@ async function openPlanner() {
     return;
   }
   showSetup();
+}
+
+// True when there is nothing of hers left in the document: no habits, no money
+// rows, no year goals, and no day with a single word on it.
+function docLooksEmpty(doc) {
+  if (!doc) return true;
+  const days = doc.days || {};
+  const anyDay = Object.keys(days).some((k) => {
+    const d = days[k] || {};
+    const j = d.journal || {};
+    return String(d.plan || '').trim() || String(d.pad || '').trim()
+      || String(d.gratitude || '').trim() || String(d.evening || '').trim()
+      || String(j.text || '').trim() || String(j.mood || '').trim()
+      || (Array.isArray(d.top) && d.top.some((t) => t && String(t.text || '').trim()))
+      || (Array.isArray(d.blocks) && d.blocks.some((b) => b && (String(b.text || '').trim() || String(b.title || '').trim())));
+  });
+  if (anyDay) return false;
+  if (Array.isArray(doc.habits) && doc.habits.length) return false;
+  const finance = doc.finance || {};
+  // A money month always carries one blank row per kind, so only a row with a
+  // word or a number in it counts as something of hers.
+  const moneyRow = (row) => row && (String(row.label || '').trim() || String(row.other || '').trim() || String(row.amount == null ? '' : row.amount).trim());
+  const hasMoney = Object.keys(finance).some((monthKey) => {
+    const m = finance[monthKey];
+    if (!m || typeof m !== 'object') return false;
+    if (String(m.notes || '').trim()) return true;
+    return ['income', 'bills', 'expenses'].some((kind) => Array.isArray(m[kind]) && m[kind].some(moneyRow));
+  });
+  if (hasMoney) return false;
+  const years = doc.years || {};
+  if (Object.keys(years).some((k) => Array.isArray(years[k] && years[k].goals) && years[k].goals.length)) return false;
+  const months = doc.months || {};
+  if (Object.keys(months).some((k) => {
+    const m = months[k] || {};
+    return String(m.focus || '').trim() || String(m.notes || '').trim() || (Array.isArray(m.goals) && m.goals.length);
+  })) return false;
+  if (String(doc.notes || '').trim()) return false;
+  return true;
+}
+
+function sizeLabel(bytes) {
+  const n = Number(bytes) || 0;
+  if (!n) return 'empty';
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// How much of the room a save has is worth knowing before a big paste fails.
+async function refreshAccountMeta() {
+  const el = document.getElementById('acct-size');
+  if (!el) return;
+  if (!state.dek) { el.textContent = ''; return; }
+  try {
+    const live = await api('GET', '/api/sealed');
+    const used = (live && live.size) || 0;
+    el.textContent = used ? `Planner size ${sizeLabel(used)} of 8 MB` : '';
+  } catch (err) { el.textContent = ''; }
+}
+
+// The last ten saves, newest first. Restoring one is undoable: the copy being
+// replaced is kept in this same list.
+async function openVersions() {
+  els.accountMenu.classList.add('hidden');
+  els.accountBtn.setAttribute('aria-expanded', 'false');
+  state.picker = null;
+  pickerEls.title.textContent = 'Earlier saves';
+  pickerEls.body.innerHTML = '<p class="tpl-blurb">Loading…</p>';
+  pickerEls.sheet.classList.remove('hidden');
+  let versions = [];
+  try {
+    const out = await api('GET', '/api/sealed/history');
+    versions = (out && out.versions) || [];
+  } catch (err) {
+    pickerEls.body.innerHTML = '<p class="tpl-blurb">Could not read the earlier saves just now. Try again in a moment.</p>';
+    return;
+  }
+  if (!versions.length) {
+    pickerEls.body.innerHTML = '<p class="tpl-blurb">No earlier saves yet. One is kept each time the planner changes, up to the last ten.</p>';
+    return;
+  }
+  const wrap = document.createElement('div');
+  wrap.className = 'version-list';
+  versions.forEach((v) => {
+    const row = document.createElement('div');
+    row.className = 'version-row';
+    const when = document.createElement('span');
+    when.className = 'version-when';
+    when.textContent = new Date(v.savedAt).toLocaleString();
+    const size = document.createElement('span');
+    size.className = 'version-size';
+    size.textContent = sizeLabel(v.size);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ghost version-btn';
+    btn.textContent = 'Restore';
+    btn.addEventListener('click', () => restoreVersion(v, btn));
+    row.appendChild(when);
+    row.appendChild(size);
+    row.appendChild(btn);
+    wrap.appendChild(row);
+  });
+  pickerEls.body.innerHTML = '';
+  pickerEls.body.appendChild(wrap);
+}
+
+async function restoreVersion(version, btn) {
+  const when = new Date(version.savedAt).toLocaleString();
+  if (!window.confirm(`Open the save from ${when}?
+
+What is in the planner now is kept in this list first, so this can be undone.`)) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Opening…'; }
+  try {
+    // Prove the passphrase in use today opens that version before anything is
+    // replaced on the server.
+    const look = await api('POST', '/api/sealed/restore', { savedAt: version.savedAt, dryRun: true });
+    let doc = null;
+    try {
+      doc = await cryptoLib().decryptDoc(state.dek, look.sealed);
+    } catch (err) {
+      throw new Error('That save was made with a different passphrase, so it cannot be opened now. Nothing was changed.');
+    }
+    if (!doc) throw new Error('That save could not be opened. Nothing was changed.');
+    const out = await api('POST', '/api/sealed/restore', { savedAt: version.savedAt });
+    state.doc = normaliseDoc(doc);
+    state.sealed = out.sealed;
+    state.baseSavedAt = out.savedAt || 0;
+    state.dirty = false;
+    clearPending();
+    setSave('saved');
+    mirror();
+    closePicker();
+    route();
+    showBanner(`Opened the save from ${when}.`);
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Restore'; }
+    window.alert((err && err.message) || 'That save could not be opened. Nothing was changed.');
+  }
 }
 
 function saveJsonFile(name, payload) {
@@ -4083,6 +4318,23 @@ function bindShell() {
   els.accountBtn.addEventListener('click', () => {
     const open = els.accountMenu.classList.toggle('hidden');
     els.accountBtn.setAttribute('aria-expanded', String(!open));
+    if (!open) refreshAccountMeta();
+  });
+
+  const versionsBtn = document.getElementById('acct-versions');
+  if (versionsBtn) versionsBtn.addEventListener('click', openVersions);
+
+  // Another tab saving is not a reason to lose this one. The event carries no
+  // data, only the fact that something was written.
+  window.addEventListener('storage', (e) => {
+    if (!e || e.key !== 'planner:saved') return;
+    if (!state.doc || !state.dek) return;
+    if (state.dirty) {
+      state.paused = true;
+      syncBase().then(() => conflictBanner(state.baseSavedAt));
+      return;
+    }
+    showBannerAction('This planner was changed in another tab. Reload to see that copy.', 'Reload', () => { location.reload(); });
   });
 
   document.getElementById('signout').addEventListener('click', signOut);
@@ -4172,7 +4424,14 @@ function bindShell() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flush(true);
   });
-  window.addEventListener('pagehide', () => flush(true));
+  window.addEventListener('pagehide', () => {
+    flush(true);
+    // A tab closing mid-keystroke gets one last encrypted copy on this device,
+    // so the next visit can offer it back instead of losing it.
+    if (state.dek && state.doc && state.dirty && !state.inflight) {
+      cryptoLib().encryptDoc(state.dek, state.doc).then((sealed) => savePending(sealed)).catch(() => { /* nothing else to do */ });
+    }
+  });
   window.addEventListener('beforeunload', () => flush(true));
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -4245,8 +4504,8 @@ function bindLockUi() {
       errEl.hidden = false;
       return;
     }
-    if (next.length < 8) {
-      errEl.textContent = 'Use a passphrase with at least 8 characters.';
+    if (next.length < 12) {
+      errEl.textContent = 'Use a passphrase with at least 12 characters. Three or four words you can remember is easier than a short scramble, and much stronger.';
       errEl.hidden = false;
       return;
     }
@@ -4297,8 +4556,9 @@ async function createKey(pass) {
 
 async function finishSetup() {
   const sealed = await cryptoLib().encryptDoc(state.dek, state.doc);
-  await api('PUT', '/api/sealed', { sealed });
+  await api('PUT', '/api/sealed', { sealed, baseSavedAt: state.baseSavedAt || 0 });
   const check = await api('GET', '/api/sealed');
+  state.baseSavedAt = check.savedAt || 0;
   const round = await cryptoLib().decryptDoc(state.dek, check.sealed);
   if (JSON.stringify(round) !== JSON.stringify(state.doc)) {
     throw new Error('The encrypted copy did not read back, so nothing was removed. Try again.');
@@ -4366,8 +4626,8 @@ function bindCrypto() {
     errEl.hidden = true;
     const pass = document.getElementById('setup-pass').value;
     const pass2 = document.getElementById('setup-pass2').value;
-    if (pass.length < 8) {
-      errEl.textContent = 'Use a passphrase with at least 8 characters.';
+    if (pass.length < 12) {
+      errEl.textContent = 'Use a passphrase with at least 12 characters. Three or four words you can remember is easier than a short scramble, and much stronger.';
       errEl.hidden = false;
       return;
     }

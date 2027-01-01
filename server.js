@@ -20,7 +20,13 @@ const scrypt = promisify(crypto.scrypt);
 const app = express();
 app.set('trust proxy', true);
 app.disable('x-powered-by');
-app.use(express.json({ limit: '2mb' }));
+// Two routes carry the whole planner, so they get room; everything else takes
+// a small body only, so a huge request cannot make the server parse megabytes
+// it will never look at.
+const jsonSmall = express.json({ limit: '256kb' });
+const jsonSave = express.json({ limit: '8mb' });
+const SAVE_ROUTES = new Set(['/api/sealed', '/api/doc']);
+app.use((req, res, next) => (SAVE_ROUTES.has(req.path) ? jsonSave(req, res, next) : jsonSmall(req, res, next)));
 
 // Nothing under /api may be cached by a browser or a proxy: every response is
 // either private data or a live check.
@@ -64,23 +70,58 @@ const PORT = process.env.PORT || 3000;
 
 /* ---------------------------------- auth --------------------------------- */
 
+// Scrypt cost for new records. N=65536 with r=8 is the interactive figure
+// OWASP lists; the older records used N=16384 and are upgraded in place the
+// next time she signs in, so nobody is locked out by the change.
+const SCRYPT_N = 65536;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_MAXMEM = 256 * 1024 * 1024;
+
+function scryptKey(password, salt, len, params) {
+  return scrypt(password, salt, len, {
+    N: params.N, r: params.r, p: params.p, maxmem: SCRYPT_MAXMEM,
+  });
+}
+
 async function hashPassword(password) {
   const salt = crypto.randomBytes(16);
-  const dk = await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 });
-  return `s2$${salt.toString('base64')}$${dk.toString('base64')}`;
+  const dk = await scryptKey(password, salt, 64, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P });
+  return `s3$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString('base64')}$${dk.toString('base64')}`;
+}
+
+// Each record carries the cost it was made with, so an old hash still verifies
+// on its own settings and is re-made at the current cost after a good sign-in.
+function parseHash(stored) {
+  const parts = String(stored || '').split('$');
+  if (parts[0] === 's3' && parts.length === 6) {
+    const rec = {
+      N: Number(parts[1]), r: Number(parts[2]), p: Number(parts[3]),
+      salt: Buffer.from(parts[4], 'base64'), dk: Buffer.from(parts[5], 'base64'),
+    };
+    if (!Number.isFinite(rec.N) || !Number.isFinite(rec.r) || !Number.isFinite(rec.p)) return null;
+    return rec;
+  }
+  if (parts[0] === 's2' && parts.length === 3) {
+    return { N: 16384, r: 8, p: 1, salt: Buffer.from(parts[1], 'base64'), dk: Buffer.from(parts[2], 'base64') };
+  }
+  return null;
 }
 
 async function checkPassword(password, stored) {
   try {
-    const parts = String(stored || '').split('$');
-    if (parts.length !== 3) return false;
-    const salt = Buffer.from(parts[1], 'base64');
-    const expected = Buffer.from(parts[2], 'base64');
-    const dk = await scrypt(password, salt, expected.length, { N: 16384, r: 8, p: 1 });
-    return crypto.timingSafeEqual(dk, expected);
+    const rec = parseHash(stored);
+    if (!rec || !rec.salt.length || !rec.dk.length) return false;
+    const dk = await scryptKey(password, rec.salt, rec.dk.length, rec);
+    return crypto.timingSafeEqual(dk, rec.dk);
   } catch (err) {
     return false;
   }
+}
+
+function needsRehash(stored) {
+  const rec = parseHash(stored);
+  return !rec || rec.N < SCRYPT_N || rec.r !== SCRYPT_R || rec.p !== SCRYPT_P;
 }
 
 function sign(payload) {
@@ -314,6 +355,22 @@ app.post('/api/login', async (req, res) => {
     const ok = user ? await checkPassword(password, user.passwordHash) : false;
     if (!ok) return res.status(401).json({ error: 'Email or password is wrong.' });
 
+    if (needsRehash(user.passwordHash)) {
+      // Move the record to the current cost on a good sign-in. A failure here
+      // must never block the sign-in itself.
+      try {
+        const upgraded = await hashPassword(password);
+        await store.updateJSON(USERS_PATH, (draft) => {
+          if (!draft || !Array.isArray(draft.users)) return draft;
+          const row = draft.users.find((u) => u.id === user.id);
+          if (row) row.passwordHash = upgraded;
+          return draft;
+        });
+      } catch (err) {
+        console.error('hash upgrade failed', err && err.message);
+      }
+    }
+
     setSession(res, user.id);
     return res.json({ email: user.email });
   } catch (err) {
@@ -339,6 +396,54 @@ function isSealed(b) {
   return !!b && typeof b === 'object'
     && typeof b.iv === 'string' && typeof b.ct === 'string'
     && b.iv.length >= 12 && b.ct.length >= 16;
+}
+
+const SEALED_MAX_BYTES = 7.5 * 1024 * 1024;
+const HISTORY_VERSIONS = 10;
+// Two versions closer together than this are not worth two of the ten slots.
+const HISTORY_MIN_GAP_MS = 2 * 60 * 1000;
+
+function sealedSize(sealed) {
+  if (!sealed || !sealed.ct) return 0;
+  return Buffer.byteLength(JSON.stringify({ iv: sealed.iv, ct: sealed.ct }), 'utf8');
+}
+
+function historyIndexPath(userId) {
+  return `sealed-history/${userId}.json`;
+}
+
+function versionPath(userId, savedAt) {
+  return `sealed-history/${userId}/${savedAt}.json`;
+}
+
+async function readVersionIndex(userId) {
+  const index = await store.getJSON(historyIndexPath(userId));
+  const list = index && Array.isArray(index.versions) ? index.versions : [];
+  return list
+    .filter((v) => v && Number.isFinite(Number(v.savedAt)))
+    .sort((a, b) => b.savedAt - a.savedAt);
+}
+
+async function keepVersion(userId, record) {
+  if (!record || !record.ct || !record.updatedAt) return;
+  try {
+    const list = await readVersionIndex(userId);
+    if (list.some((v) => v.savedAt === record.updatedAt)) return;
+    if (list.length && list[0].savedAt - record.updatedAt < HISTORY_MIN_GAP_MS) return;
+    const entry = { savedAt: record.updatedAt, size: sealedSize(record) };
+    await store.putJSON(versionPath(userId, record.updatedAt), {
+      iv: record.iv, ct: record.ct, updatedAt: record.updatedAt,
+    });
+    const next = [entry, ...list].sort((a, b) => b.savedAt - a.savedAt).slice(0, HISTORY_VERSIONS);
+    const dropped = list.filter((v) => !next.some((n) => n.savedAt === v.savedAt));
+    await store.putJSON(historyIndexPath(userId), { versions: next });
+    for (const old of dropped) {
+      try { await store.deleteJSON(versionPath(userId, old.savedAt)); } catch (err) { /* already gone */ }
+    }
+  } catch (err) {
+    // History is a convenience; a failure here must never fail the save.
+    console.error('history write failed', err && err.message);
+  }
 }
 
 async function accountState(userId) {
@@ -376,7 +481,13 @@ app.put('/api/key', requireUser, async (req, res) => {
 app.get('/api/sealed', requireUser, async (req, res) => {
   try {
     const { keyring, sealed, plain } = await accountState(req.userId);
-    return res.json({ keyring: keyring || null, sealed: sealed || null, legacyPlaintext: !!plain });
+    return res.json({
+      keyring: keyring || null,
+      sealed: sealed || null,
+      legacyPlaintext: !!plain,
+      savedAt: sealed && sealed.updatedAt ? sealed.updatedAt : 0,
+      size: sealedSize(sealed),
+    });
   } catch (err) {
     console.error('read sealed failed', err && err.message);
     return res.status(503).json({ error: 'Could not load your planner. Retrying soon.' });
@@ -386,17 +497,68 @@ app.get('/api/sealed', requireUser, async (req, res) => {
 app.put('/api/sealed', requireUser, async (req, res) => {
   try {
     const sealed = req.body && req.body.sealed;
+    const base = req.body ? req.body.baseSavedAt : undefined;
     if (!isSealed(sealed)) return res.status(400).json({ error: 'bad sealed document' });
     const size = Buffer.byteLength(JSON.stringify(sealed), 'utf8');
-    if (size > 4 * 1024 * 1024) return res.status(413).json({ error: 'That entry is too large to save.' });
+    if (size > SEALED_MAX_BYTES) return res.status(413).json({ error: 'That entry is too large to save.' });
     const keyring = await store.getJSON(keyPath(req.userId));
     if (!keyring) return res.status(409).json({ error: 'Set a passphrase before saving.' });
+    const current = await store.getJSON(sealedPath(req.userId));
+    // A client that says which version it started from can be told the server
+    // has moved on, instead of quietly overwriting a newer copy made on her
+    // phone. A client that says nothing (an older tab) is let through, so the
+    // guard can never leave her unable to save at all.
+    const baseNum = Number(base);
+    if (current && current.updatedAt && Number.isFinite(baseNum) && baseNum !== current.updatedAt) {
+      return res.status(409).json({
+        error: 'This planner was changed somewhere else since this tab loaded it.',
+        code: 'stale',
+        savedAt: current.updatedAt,
+      });
+    }
     const record = { v: 1, alg: 'AES-256-GCM', iv: sealed.iv, ct: sealed.ct, updatedAt: Date.now() };
     await store.putJSON(sealedPath(req.userId), record);
+    if (current && current.ct) await keepVersion(req.userId, current);
     return res.json({ savedAt: record.updatedAt });
   } catch (err) {
     console.error('write sealed failed', err && err.message);
     return res.status(503).json({ error: 'Could not save just now. Retrying soon.' });
+  }
+});
+
+// The last few saves are kept so a mistake noticed later can be undone. Each
+// version is its own row, so a save never has to rewrite the whole history.
+app.get('/api/sealed/history', requireUser, async (req, res) => {
+  try {
+    const versions = await readVersionIndex(req.userId);
+    return res.json({ versions });
+  } catch (err) {
+    console.error('read history failed', err && err.message);
+    return res.status(503).json({ error: 'Could not read the earlier saves just now.' });
+  }
+});
+
+app.post('/api/sealed/restore', requireUser, async (req, res) => {
+  try {
+    const wanted = Number(req.body && req.body.savedAt);
+    if (!Number.isFinite(wanted) || wanted <= 0) return res.status(400).json({ error: 'Pick a version first.' });
+    const version = await store.getJSON(versionPath(req.userId, wanted));
+    if (!version || !version.ct) return res.status(404).json({ error: 'That earlier save is no longer here.' });
+    // A look first, so the browser can prove the passphrase in use still opens
+    // that version before the server replaces anything.
+    if (req.body && req.body.dryRun) {
+      return res.json({ sealed: { iv: version.iv, ct: version.ct }, savedAt: version.updatedAt });
+    }
+    const current = await store.getJSON(sealedPath(req.userId));
+    const record = { v: 1, alg: 'AES-256-GCM', iv: version.iv, ct: version.ct, updatedAt: Date.now() };
+    await store.putJSON(sealedPath(req.userId), record);
+    // The copy being replaced goes into the history too, so restoring is itself
+    // undoable.
+    if (current && current.ct) await keepVersion(req.userId, current);
+    return res.json({ savedAt: record.updatedAt, sealed: { iv: record.iv, ct: record.ct } });
+  } catch (err) {
+    console.error('restore failed', err && err.message);
+    return res.status(503).json({ error: 'Could not restore that save just now.' });
   }
 });
 

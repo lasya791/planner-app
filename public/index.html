@@ -80,11 +80,11 @@
       </label>
       <label class="field">
         <span>New passphrase</span>
-        <input id="rekey-new" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="at least 8 characters" />
+        <input id="rekey-new" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="12" placeholder="at least 12 characters" />
       </label>
       <label class="field">
         <span>New passphrase again</span>
-        <input id="rekey-new2" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="same again" />
+        <input id="rekey-new2" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="12" placeholder="same again" />
       </label>
       <p id="rekey-error" class="auth-error" hidden></p>
       <button id="rekey-go" class="btn-primary" type="submit">Change it</button>
@@ -101,12 +101,13 @@
     <form id="setup-form" novalidate>
       <label class="field">
         <span>Passphrase</span>
-        <input id="setup-pass" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="at least 8 characters" />
+        <input id="setup-pass" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="12" placeholder="at least 12 characters" />
       </label>
       <label class="field">
         <span>Passphrase again</span>
-        <input id="setup-pass2" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="same again" />
+        <input id="setup-pass2" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="12" placeholder="same again" />
       </label>
+      <p id="setup-strength" class="auth-note pass-hint">At least 12 characters. Three or four words you can remember is stronger than a short scramble, and it is the only key to what you write.</p>
       <p id="setup-error" class="auth-error" hidden></p>
       <button id="setup-go" class="btn-primary" type="submit">Create my key</button>
       <p class="auth-note">Use a passphrase you do not use anywhere else. It is separate from your login password.</p>
@@ -156,6 +157,8 @@
     </div>
     <div id="account-menu" class="account-menu hidden">
       <div class="account-email" id="account-email"></div>
+      <div class="acct-size" id="acct-size"></div>
+      <button id="acct-versions" class="ghost wide" type="button">Earlier saves</button>
       <div class="remind hidden">
         <div class="remind-head">Reminders</div>
         <p class="remind-note" id="remind-note">Checking…</p>
