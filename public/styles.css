@@ -2424,14 +2424,16 @@ body {
 .card.journal::before {
   content: "";
   position: absolute;
-  left: 20px;
-  top: -9px;
-  width: 74px;
-  height: 17px;
-  background: repeating-linear-gradient(92deg, rgba(198, 172, 130, 0.85) 0 7px, rgba(178, 150, 108, 0.72) 7px 14px);
-  border-radius: 2px;
-  transform: rotate(-2deg);
-  opacity: 0.9;
+  right: 26px;
+  top: 12px;
+  width: 78px;
+  height: 15px;
+  background:
+    linear-gradient(96deg, rgba(255, 250, 238, 0.35), rgba(255, 250, 238, 0) 42%),
+    repeating-linear-gradient(92deg, rgba(212, 188, 150, 0.62) 0 6px, rgba(196, 170, 130, 0.46) 6px 12px);
+  border-radius: 1px;
+  transform: rotate(-1.5deg);
+  opacity: 0.72;
   pointer-events: none;
 }
 
@@ -2471,7 +2473,7 @@ body {
   --ground-ink: #f6e8d4;      /* lettering on leather */
   --ground-soft: rgba(246, 232, 212, 0.62);
   --ground-line: rgba(246, 232, 212, 0.3);
-  --card: #fdf6e9;            /* the paper itself */
+  --card: #fdf4de;            /* the paper itself: diary beige */
   --card-edge: rgba(74, 46, 28, 0.3);
   --stitch: rgba(126, 90, 58, 0.3);
   --brass: #b8913f;
@@ -2880,14 +2882,16 @@ body::after {
 .notes-page::after {
   content: "";
   position: absolute;
-  left: 26px;
-  top: -10px;
+  right: 26px;
+  top: 12px;
   width: 84px;
-  height: 18px;
-  background: repeating-linear-gradient(92deg, rgba(198, 172, 130, 0.85) 0 7px, rgba(178, 150, 108, 0.72) 7px 14px);
-  border-radius: 2px;
-  transform: rotate(-2deg);
-  opacity: 0.92;
+  height: 15px;
+  background:
+    linear-gradient(96deg, rgba(255, 250, 238, 0.35), rgba(255, 250, 238, 0) 42%),
+    repeating-linear-gradient(92deg, rgba(212, 188, 150, 0.62) 0 6px, rgba(196, 170, 130, 0.46) 6px 12px);
+  border-radius: 1px;
+  transform: rotate(-1.5deg);
+  opacity: 0.72;
   pointer-events: none;
 }
 
@@ -3082,14 +3086,12 @@ select,
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
   padding-right: 4px;
-  background-image:
-    radial-gradient(farthest-side at 50% 0, rgba(74, 56, 34, 0.13), rgba(0, 0, 0, 0)),
-    radial-gradient(farthest-side at 50% 100%, rgba(74, 56, 34, 0.13), rgba(0, 0, 0, 0));
-  background-position: 0 0, 0 100%;
-  background-size: 100% 12px, 100% 12px;
-  background-repeat: no-repeat;
-  background-attachment: scroll, scroll;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 22px), rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 22px), rgba(0, 0, 0, 0) 100%);
 }
+/* at rest at the top there is nothing to fade, so the fade is only on the
+   edge where the list continues */
+.scroll-list.is-at-top { -webkit-mask-image: none; mask-image: none; }
 .scroll-list::-webkit-scrollbar { width: 7px; }
 .scroll-list::-webkit-scrollbar-track { background: transparent; }
 .scroll-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 99px; }

@@ -960,6 +960,9 @@ function growAll(root) {
 function refreshScrollCues(root) {
   const scope = root || els.view;
   if (!scope || !scope.querySelectorAll) return;
+  scope.querySelectorAll('.scroll-list').forEach((el) => {
+    el.classList.toggle('is-at-top', el.scrollTop <= 1);
+  });
   scope.querySelectorAll('textarea.notes-area, textarea.journal-area, textarea.month-notes, textarea.block-area').forEach((el) => {
     el.classList.toggle('is-scrollable', el.scrollHeight > el.clientHeight + 1);
     el.classList.toggle('is-scrolled', el.scrollTop > 2);
