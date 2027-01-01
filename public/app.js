@@ -1206,8 +1206,9 @@ function renderDay() {
     </div>`).join('');
 
   const habitRows = habitList.length
-    ? habitList.map((h) => `<label class="habit-row" data-habit="${h.id}" data-date="${k}">
+    ? habitList.map((h, hi) => `<label class="habit-row" data-habit="${h.id}" data-date="${k}" style="--dot:${h.color || habitColor(hi)}">
         <input type="checkbox" data-habit="${h.id}" data-date="${k}" ${h.checks && h.checks[k] ? 'checked' : ''}>
+        <i class="hdot" aria-hidden="true"></i>
         <span>${esc(h.name)}</span>
       </label>`).join('')
     : '<p class="empty-hint">No habits yet. Add them on the Habits tab.</p>';
@@ -1382,15 +1383,18 @@ function habitsGraph(habitList, y, m, key, total) {
 function habitRowsHTML(habitList, y, m, key, total) {
   return habitList.map((h, hi) => {
     let done = 0;
+    // The habit's own ink, on every day box and beside the name, so a row is
+    // one colour even before anything is ticked.
+    const color = h.color || habitColor(hi);
     const cells = Array.from({ length: total }, (_, i) => {
       const k = `${key}-${pad(i + 1)}`;
       const on = Boolean(h.checks && h.checks[k]);
       if (on) done += 1;
       const dow = new Date(y, m, i + 1).getDay();
-      return `<button class="cell dot ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" style="--dot:${h.color || habitColor(hi)}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button>`;
+      return `<button class="cell dot ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" style="--dot:${color}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button>`;
     }).join('');
     return `<div class="hg-row" data-habit-row="${h.id}">
-      <div class="hg-name"><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></div>
+      <div class="hg-name"><i class="hdot" style="--dot:${color}" aria-hidden="true"></i><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></div>
       <div class="hg-days">${cells}</div>
       <div class="hg-total" data-count="${h.id}">${done}</div>
     </div>`;

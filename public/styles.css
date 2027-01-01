@@ -689,8 +689,9 @@ a { color: inherit; text-decoration: none; }
    the box can never toggle on its own alongside the row. */
 .habit-row input[type="checkbox"] { pointer-events: none; }
 .habit-row:hover { background: var(--paper-deep); }
-.habit-row input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); }
+.habit-row input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--dot, var(--accent)); }
 .habit-row span { font-size: 14.5px; }
+.habit-row .hdot { margin-right: -3px; }
 .habit-row .del {
   margin-left: auto; border: 0; background: transparent; color: var(--muted);
   opacity: 0; font-size: 15px;
@@ -1675,13 +1676,33 @@ body.dragging-goal .habit-table tbody tr { cursor: grabbing; }
   border-radius: 4px;
   border: 1px solid var(--line);
   background: transparent;
+  /* An empty day still shows which habit it belongs to: a soft wash of the
+     habit's own ink with a coloured edge. Older browsers keep the plain
+     outline above. */
+  background: color-mix(in srgb, var(--dot) 22%, var(--card));
+  border-color: color-mix(in srgb, var(--dot) 58%, var(--line));
   color: transparent;
   font-size: 0;
   padding: 0;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+}
+.hg-row .cell.dot:hover,
+.hg-row .cell.dot:active {
+  background: color-mix(in srgb, var(--dot) 38%, var(--card));
+  border-color: var(--dot);
 }
 .hg-row .cell.dot.on { background: var(--dot); border-color: var(--dot); }
-.hg-row .cell.dot.weekend { background: rgba(108, 60, 60, 0.05); }
-.hg-row .cell.dot.on.weekend { background: var(--dot); }
+.hg-row .cell.dot.weekend { background-image: linear-gradient(rgba(108, 60, 60, 0.07), rgba(108, 60, 60, 0.07)); }
+.hg-row .cell.dot.on.weekend { background-image: none; }
+/* the habit's ink, beside its name, so the row reads as one colour */
+.hdot {
+  display: inline-block;
+  flex: 0 0 8px;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--dot, var(--accent));
+  box-shadow: inset 0 0 0 1px rgba(46, 42, 38, 0.14);
+}
 .hg-row .del {
   border: 0; background: transparent; color: var(--muted);
   opacity: 0; font-size: 13px; line-height: 1; padding: 0 2px; cursor: pointer;
