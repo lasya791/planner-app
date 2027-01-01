@@ -2832,3 +2832,93 @@ body::after {
   border-color: rgba(246, 232, 212, 0.5);
   color: rgba(246, 232, 212, 0.56);
 }
+
+/* ---- section labels: a hand-cut paper tag, laid on the page -------------
+   Not a chip in a header bar: a cream tag with a scalloped cut edge, a
+   running stitch just inside it, dark brown serif lettering, sitting a
+   little off true and overlapping the card's top edge. Same every time. */
+.card { position: relative; }
+
+.card-head-row,
+.block-head {
+  margin-top: -38px;
+  margin-bottom: 16px;
+  align-items: center;
+}
+
+.card-title,
+[data-theme="dark"] .card-title {
+  position: relative;
+  display: inline-block;
+  z-index: 1;
+  background: #f8eed9;
+  color: #4a2f1f;
+  font-family: var(--serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  padding: 9px 22px 10px;
+  border: 0;
+  border-radius: 2px;
+  transform: rotate(-1.4deg);
+  box-shadow: 0 4px 8px -5px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+/* the scalloped cut, top and bottom, so the tag reads as torn paper */
+.card-title::before,
+[data-theme="dark"] .card-title::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  bottom: -4px;
+  z-index: -1;
+  background-image:
+    radial-gradient(circle at 5px 4px, #f8eed9 0 4.1px, rgba(248, 238, 217, 0) 4.4px),
+    radial-gradient(circle at 5px 4px, #f8eed9 0 4.1px, rgba(248, 238, 217, 0) 4.4px);
+  background-size: 10px 8px, 10px 8px;
+  background-position: 0 0, 0 100%;
+  background-repeat: repeat-x, repeat-x;
+}
+
+/* the stitch that runs just inside the cut */
+.card-title::after,
+[data-theme="dark"] .card-title::after {
+  content: "";
+  position: absolute;
+  inset: 4px 7px;
+  border: 1px dashed rgba(122, 88, 56, 0.42);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+/* one taped-down card, so the page reads scrapbook rather than dashboard */
+.notes-page { position: relative; }
+.notes-page::after {
+  content: "";
+  position: absolute;
+  left: 26px;
+  top: -10px;
+  width: 84px;
+  height: 18px;
+  background: repeating-linear-gradient(92deg, rgba(198, 172, 130, 0.85) 0 7px, rgba(178, 150, 108, 0.72) 7px 14px);
+  border-radius: 2px;
+  transform: rotate(-2deg);
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+/* the stamp is beige now, still the stitched ring she liked */
+body::after,
+[data-theme="dark"] body::after {
+  border-color: rgba(214, 184, 141, 0.62);
+  color: rgba(214, 184, 141, 0.72);
+}
+
+@media (max-width: 720px) {
+  .card-head-row,
+  .block-head { margin-top: -30px; }
+  .card-title,
+  [data-theme="dark"] .card-title { font-size: 12.5px; padding: 8px 17px 9px; }
+}
