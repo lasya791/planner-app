@@ -1582,63 +1582,107 @@ function money(amount) {
   return `${sign}${str}`;
 }
 
-/* A plain four-function calculator: what a phone calculator does, nothing more. */
-const calcState = { display: '0', acc: null, op: null, fresh: true };
+/* A plain four-function calculator that shows the whole sum while she types it:
+   the expression on the top line, the answer underneath. */
+const calcState = { expr: '', lastExpr: '', result: '0', justEvaluated: false };
 
-function calcDisplay() { return calcState.display; }
-
-function calcNumber() {
-  const n = Number(calcState.display);
-  return Number.isFinite(n) ? n : 0;
-}
-
-function calcApply(a, b, op) {
-  if (op === '+') return a + b;
-  if (op === '-') return a - b;
-  if (op === '*') return a * b;
-  if (op === '/') return b === 0 ? NaN : a / b;
-  return b;
-}
+function calcDisplay() { return calcState.justEvaluated ? calcState.result : (calcPreview() || '0'); }
+function calcExpression() { return calcState.justEvaluated ? calcState.lastExpr : calcState.expr; }
 
 function calcRound(v) {
   return String(Math.round(v * 1e10) / 1e10);
 }
 
+// Works the sum out from what is on screen, with the usual order of operations.
+function calcEval(text) {
+  const tokens = String(text || '').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').match(/(\d+\.?\d*|\.\d+|[+\-*/])/g);
+  if (!tokens) return null;
+  const out = [];
+  const ops = [];
+  const prec = { '+': 1, '-': 1, '*': 2, '/': 2 };
+  let lastWasOp = true;
+  tokens.forEach((t) => {
+    if (prec[t]) {
+      if (t === '-' && lastWasOp) out.push('0');
+      while (ops.length && prec[ops[ops.length - 1]] >= prec[t]) out.push(ops.pop());
+      ops.push(t);
+      lastWasOp = true;
+    } else {
+      out.push(t);
+      lastWasOp = false;
+    }
+  });
+  while (ops.length) out.push(ops.pop());
+  const stack = [];
+  for (let i = 0; i < out.length; i += 1) {
+    const t = out[i];
+    if (prec[t]) {
+      const b = Number(stack.pop());
+      const a = Number(stack.pop());
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+      let v;
+      if (t === '+') v = a + b;
+      else if (t === '-') v = a - b;
+      else if (t === '*') v = a * b;
+      else { if (b === 0) return 'Error'; v = a / b; }
+      stack.push(v);
+    } else {
+      stack.push(Number(t));
+    }
+  }
+  const value = stack.pop();
+  return Number.isFinite(value) ? calcRound(value) : null;
+}
+
+function calcPreview() {
+  const text = calcState.expr;
+  if (!/[+\-*/]/.test(text.replace(/^-/, ''))) return null;
+  const v = calcEval(text);
+  return v === 'Error' ? 'Error' : v;
+}
+
+function calcPaint() {
+  const screen = document.getElementById('calc-screen');
+  if (screen) screen.textContent = calcDisplay();
+  const line = document.getElementById('calc-expr');
+  if (line) {
+    line.textContent = calcExpression() || '0';
+    line.classList.toggle('is-empty', !calcExpression());
+  }
+}
+
 function calcPress(key) {
   const c = calcState;
+  const isOp = key === '+' || key === '-' || key === '*' || key === '/';
   if (key === 'clear') {
-    c.display = '0'; c.acc = null; c.op = null; c.fresh = true;
+    c.expr = ''; c.lastExpr = ''; c.result = '0'; c.justEvaluated = false;
   } else if (key === 'back') {
-    if (c.fresh) c.display = '0';
-    else {
-      c.display = c.display.length > 1 ? c.display.slice(0, -1) : '0';
-      if (c.display === '-' || c.display === '') c.display = '0';
-    }
+    if (c.justEvaluated) { c.expr = ''; c.lastExpr = ''; c.justEvaluated = false; c.result = '0'; }
+    else { c.expr = c.expr.slice(0, -1); if (c.expr === '-' || c.expr === '') c.result = '0'; }
   } else if (key === '=') {
-    if (c.op != null && c.acc != null) {
-      const v = calcApply(c.acc, calcNumber(), c.op);
-      c.display = Number.isFinite(v) ? calcRound(v) : 'Error';
-      c.acc = null; c.op = null; c.fresh = true;
-    }
-  } else if ('+-*/'.indexOf(key) !== -1) {
-    if (c.op != null && c.acc != null && !c.fresh) {
-      const v = calcApply(c.acc, calcNumber(), c.op);
-      c.display = Number.isFinite(v) ? calcRound(v) : 'Error';
-      c.acc = Number.isFinite(v) ? Number(calcRound(v)) : null;
-    } else {
-      c.acc = calcNumber();
-    }
-    c.op = key; c.fresh = true;
+    if (!c.expr) return;
+    const v = calcEval(c.expr);
+    if (v == null) return;
+    c.lastExpr = c.expr;
+    c.result = String(v);
+    c.justEvaluated = true;
+  } else if (isOp) {
+    if (c.justEvaluated) { c.expr = c.result; c.justEvaluated = false; }
+    if (!c.expr) c.expr = '0';
+    if (/[+\-*/]$/.test(c.expr)) c.expr = c.expr.slice(0, -1);
+    c.expr += key;
   } else if (key === '.') {
-    if (c.fresh) { c.display = '0.'; c.fresh = false; }
-    else if (c.display.indexOf('.') === -1) c.display += '.';
+    if (c.justEvaluated) { c.expr = ''; c.justEvaluated = false; }
+    const tail = c.expr.split(/[+\-*/]/).pop();
+    if (tail.indexOf('.') === -1) c.expr += tail === '' ? '0.' : '.';
   } else {
-    if (c.fresh) { c.display = key; c.fresh = false; }
-    else if (c.display === '0') c.display = key;
-    else if (c.display.replace(/[-.]/g, '').length < 12) c.display += key;
+    if (c.justEvaluated) { c.expr = ''; c.justEvaluated = false; }
+    const tail = c.expr.split(/[+\-*/]/).pop();
+    if (tail.replace('.', '').length >= 12) return;
+    if (tail === '0') c.expr = c.expr.slice(0, -1) + key;
+    else c.expr += key;
   }
-  const screen = document.getElementById('calc-screen');
-  if (screen) screen.textContent = c.display;
+  calcPaint();
 }
 
 function calcCardHTML() {
@@ -1653,7 +1697,10 @@ function calcCardHTML() {
   ];
   return `<section class="card calc-card">
     <div class="card-head-row"><h3 class="card-title">Calculator</h3><span class="card-count">basic</span></div>
-    <div class="calc-screen" id="calc-screen">${esc(calcDisplay())}</div>
+    <div class="calc-screen">
+      <div class="calc-expr" id="calc-expr">${esc(calcExpression() || '0')}</div>
+      <div class="calc-answer" id="calc-screen">${esc(calcDisplay())}</div>
+    </div>
     <div class="calc-keys">${keys.map(key).join('')}</div>
   </section>`;
 }

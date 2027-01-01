@@ -1310,12 +1310,17 @@ body {
 /* ---- calculator -------------------------------------------------------- */
 .calc-card { max-width: 460px; }
 .calc-screen {
-  font-size: 32px; line-height: 1.2; text-align: right;
-  font-variant-numeric: tabular-nums;
-  padding: 16px 14px; border-radius: 12px;
+  text-align: right; font-variant-numeric: tabular-nums;
+  padding: 12px 14px 14px; border-radius: 12px;
   background: var(--paper-deep); color: var(--ink);
-  overflow-x: auto; white-space: nowrap;
 }
+/* The sum she is typing, wrapping rather than running off the edge. */
+.calc-expr {
+  font-size: 15px; line-height: 1.35; color: var(--soft);
+  min-height: 20px; overflow-wrap: anywhere; word-break: break-word;
+}
+.calc-expr.is-empty { color: var(--muted); }
+.calc-answer { font-size: 30px; line-height: 1.25; margin-top: 2px; }
 .calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
 .calc-key {
   font: inherit; font-size: 18px; padding: 14px 0;
