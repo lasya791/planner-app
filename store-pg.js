@@ -128,7 +128,8 @@ function ensureAccounts() {
         password_hash text NOT NULL,
         created_at timestamptz NOT NULL DEFAULT now()
       )
-    `).then(() => pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (lower(email))'))
+    `).then(() => pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version integer NOT NULL DEFAULT 0'))
+      .then(() => pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (lower(email))'))
       .catch((err) => {
         accountsReady = null;
         throw err;
@@ -164,6 +165,22 @@ async function setPasswordHash(id, hash) {
   return res.rowCount > 0;
 }
 
+// Every session carries the account's token version. Raising it ends every
+// session that account has anywhere, which is what a logout or a password
+// change has to be able to do.
+async function getTokenVersion(id) {
+  await ensureAccounts();
+  const res = await pool.query('SELECT token_version AS tv FROM users WHERE id = $1', [id]);
+  if (!res.rows.length) return null;
+  return Number(res.rows[0].tv) || 0;
+}
+
+async function bumpTokenVersion(id) {
+  await ensureAccounts();
+  const res = await pool.query('UPDATE users SET token_version = token_version + 1 WHERE id = $1 RETURNING token_version AS tv', [id]);
+  return res.rows.length ? Number(res.rows[0].tv) : null;
+}
+
 async function deleteJSON(path) {
   await ensureSchema();
   await pool.query('DELETE FROM documents WHERE path = $1', [path]);
@@ -175,4 +192,4 @@ async function ping() {
   return true;
 }
 
-module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', listUsers, createUser, setPasswordHash };
+module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion };

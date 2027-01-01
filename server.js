@@ -140,23 +140,55 @@ function parseCookies(header) {
   return out;
 }
 
-function sessionUser(req) {
+// Token versions are read on every authenticated request, so they are held for
+// a few seconds per process. That keeps a keystroke's save from making a round
+// trip for it while a logout still lands almost at once.
+const tokenVersionCache = new Map();
+const TV_TTL_MS = 15000;
+
+async function accountTokenVersion(uid) {
+  const hit = tokenVersionCache.get(uid);
+  if (hit && Date.now() - hit.at < TV_TTL_MS) return hit.tv;
+  let tv = 0;
+  if (store.getTokenVersion) {
+    try { tv = await store.getTokenVersion(uid); } catch (err) { return hit ? hit.tv : 0; }
+    if (tv === null) tv = 0;
+  }
+  tokenVersionCache.set(uid, { tv, at: Date.now() });
+  return tv;
+}
+
+function forgetTokenVersion(uid) {
+  tokenVersionCache.delete(uid);
+}
+
+async function sessionUser(req) {
   const raw = parseCookies(req.headers.cookie)[COOKIE_NAME];
   if (!raw) return null;
   const bits = raw.split('.');
-  if (bits.length !== 3) return null;
-  const [uid, exp, sig] = bits;
-  const payload = `${uid}.${exp}`;
+  // A session made before token versions existed has three parts. It is still
+  // honoured while the account has never raised its version, so shipping this
+  // does not sign everyone out of a working session.
+  const legacy = bits.length === 3;
+  if (bits.length !== 4 && !legacy) return null;
+  const [uid, exp, tvRaw, sig] = legacy ? [bits[0], bits[1], '0', bits[2]] : bits;
+  const tv = tvRaw;
+  const payload = legacy ? `${uid}.${exp}` : `${uid}.${exp}.${tv}`;
   const expected = sign(payload);
   if (sig.length !== expected.length) return null;
   if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
   if (!Number(exp) || Number(exp) * 1000 < Date.now()) return null;
+  // A session made before this account's token version was raised is over,
+  // wherever it is being used from.
+  const current = await accountTokenVersion(uid);
+  if (Number(tv) !== Number(current)) return null;
   return uid;
 }
 
-function setSession(res, userId) {
+async function setSession(res, userId) {
   const exp = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
-  const payload = `${userId}.${exp}`;
+  const tv = await accountTokenVersion(userId);
+  const payload = `${userId}.${exp}.${tv}`;
   const value = `${payload}.${sign(payload)}`;
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   res.setHeader(
@@ -169,8 +201,9 @@ function clearSession(res) {
   res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
 }
 
-function requireUser(req, res, next) {
-  const uid = sessionUser(req);
+async function requireUser(req, res, next) {
+  let uid = null;
+  try { uid = await sessionUser(req); } catch (err) { uid = null; }
   if (!uid) return res.status(401).json({ error: 'not signed in' });
   req.userId = uid;
   return next();
@@ -317,8 +350,8 @@ app.get('/api/config', (req, res) => {
   res.json({ private: OWNER_EMAILS.length > 0 });
 });
 
-app.get('/api/me', (req, res) => {
-  const uid = sessionUser(req);
+app.get('/api/me', async (req, res) => {
+  const uid = await sessionUser(req);
   if (!uid) return res.status(401).json({ error: 'not signed in' });
   return readUsers().then((data) => {
     const user = data.users.find((u) => u.id === uid);
@@ -384,7 +417,7 @@ app.post('/api/signup', async (req, res) => {
     }
 
     await store.putJSON(docPath(user.id), emptyDoc());
-    setSession(res, user.id);
+    await setSession(res, user.id);
     return res.json({ email: user.email });
   } catch (err) {
     console.error('signup failed', err && err.message);
@@ -424,7 +457,7 @@ app.post('/api/login', async (req, res) => {
       }
     }
 
-    setSession(res, user.id);
+    await setSession(res, user.id);
     return res.json({ email: user.email });
   } catch (err) {
     console.error('login failed', err && err.message);
@@ -432,7 +465,18 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-app.post('/api/logout', (req, res) => {
+app.post('/api/logout', async (req, res) => {
+  // Clearing the cookie alone leaves a stolen copy working for a month. Raising
+  // the account's token version ends every session it has, including that one.
+  try {
+    const uid = await sessionUser(req);
+    if (uid && store.bumpTokenVersion) {
+      await store.bumpTokenVersion(uid);
+      forgetTokenVersion(uid);
+    }
+  } catch (err) {
+    console.error('logout revoke failed', err && err.message);
+  }
   clearSession(res);
   res.json({ ok: true });
 });
