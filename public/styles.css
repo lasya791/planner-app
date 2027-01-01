@@ -3044,3 +3044,11 @@ select {
   .card-title,
   [data-theme="dark"] .card-title { font-size: 12px; padding: 6px 14px 7px; }
 }
+
+/* the dropdown chevron: one mark, never a row of them */
+select,
+[data-theme="dark"] select {
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 8px;
+}
