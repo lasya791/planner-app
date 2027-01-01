@@ -8,14 +8,21 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 
-const OWNER = process.env.GITHUB_OWNER || 'lasya791';
-const REPO = process.env.GITHUB_REPO || 'planner-data';
+const OWNER = process.env.GITHUB_OWNER || '';
+const REPO = process.env.GITHUB_REPO || '';
 const BRANCH = process.env.GITHUB_BRANCH || 'main';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const LOCAL_DIR = process.env.LOCAL_STORE_DIR || '';
 const API = 'https://api.github.com';
 
 const useGithub = Boolean(TOKEN) && !LOCAL_DIR;
+
+// This backend is only for development. In production the app uses Postgres,
+// so there is no repository name baked in here: set GITHUB_OWNER and
+// GITHUB_REPO if you want to try the GitHub store.
+if (useGithub && (!OWNER || !REPO)) {
+  throw new Error('GITHUB_OWNER and GITHUB_REPO must be set to use the GitHub store.');
+}
 
 const cache = new Map(); // p -> { data, sha }
 const locks = new Map();
