@@ -3,7 +3,7 @@
      terracotta, tan, sage, mustard and dusty rose, with warm brown text. */
   --paper: #fbf3e8;
   --paper-deep: #f3e6d5;
-  --card: #fffaf1;
+  --card: #fdf4de;          /* diary paper: warm beige, a faint yellow cast */
   --ink: #2e2a26;
   --soft: #6b5b4d;
   --muted: #9a8776;
@@ -21,7 +21,7 @@
   --dot-lilac: #c9a9b7;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --input-bg: #fffaf1;
+  --input-bg: #fdf7e8;
   --glow: #fffdf7;
   --radius: 18px;
   --bar: #fdf6ec;
