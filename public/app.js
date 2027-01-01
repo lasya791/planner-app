@@ -219,6 +219,18 @@ function ensureDay(key) {
 }
 
 function habits() { return state.doc.habits; }
+function archivedHabits() { return Array.isArray(state.doc.habitsArchived) ? state.doc.habitsArchived : []; }
+
+// A deleted habit keeps its ticks, so it keeps its line on the graphs: those
+// days happened. It is labelled with the last name it had, plus "(archived)",
+// so nothing on a chart is anonymous and nothing looks live when it is not.
+function chartHabits() {
+  const live = habits();
+  const past = archivedHabits()
+    .filter((h) => h.checks && Object.keys(h.checks).length)
+    .map((h) => ({ ...h, archived: true, name: `${h.name} (archived)` }));
+  return live.concat(past);
+}
 
 
 
@@ -1470,6 +1482,28 @@ function assignHabitColours(d) {
    colour and saves; everything that shows the habit follows on the next
    draw, because it all reads h.color. */
 
+// A small bar with one job: put back what was just deleted. It goes away on
+// its own, and nothing else on the page moves for it.
+function showUndo(text, undo) {
+  const old = document.getElementById('undo-bar');
+  if (old) old.remove();
+  const bar = document.createElement('div');
+  bar.id = 'undo-bar';
+  bar.className = 'undo-bar';
+  bar.setAttribute('role', 'status');
+  bar.innerHTML = `<span>${esc(text)}</span><button type="button" id="undo-go">Undo</button>`;
+  document.body.appendChild(bar);
+  let timer = 0;
+  const kill = () => {
+    clearTimeout(timer);
+    const el = document.getElementById('undo-bar');
+    if (el) el.remove();
+  };
+  timer = setTimeout(kill, 12000);
+  const btn = bar.querySelector('#undo-go');
+  if (btn) btn.addEventListener('click', () => { kill(); undo(); });
+}
+
 function closeHabitPalette() {
   const old = document.getElementById('habit-palette');
   if (old) old.remove();
@@ -1592,7 +1626,7 @@ function habitRowsHTML(habitList, y, m, key, total) {
       return `<button class="cell dot ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" style="--dot:${color}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button>`;
     }).join('');
     return `<div class="hg-row" data-habit-row="${h.id}" style="--dot:${color}">
-      <div class="hg-name"><button class="hdot" type="button" data-habit-color="${h.id}" title="Change colour" aria-label="Colour for ${esc(h.name)}"></button><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></div>
+      <div class="hg-name"><button class="hdot" type="button" data-habit-color="${h.id}" title="Change colour" aria-label="Colour for ${esc(h.name)}"></button><input class="hname hname-edit" type="text" value="${esc(h.name)}" data-habit-name="${h.id}" aria-label="Habit name" title="Click to rename"><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></div>
       <div class="hg-days">${cells}</div>
       <div class="hg-total" data-count="${h.id}">${done}</div>
     </div>`;
@@ -1622,7 +1656,7 @@ function renderHabits() {
     </div>`;
 
   if (mode === 'graph') {
-    els.view.innerHTML = head + habitsGraph(habitList, y, m, key, total);
+    els.view.innerHTML = head + habitsGraph(chartHabits(), y, m, key, total);
     return;
   }
 
@@ -2333,7 +2367,7 @@ function renderProgress() {
     : emptyChart('No mood recorded yet. Pick a mood on a day page and this fills in.');
 
   const habitList = state.doc.habits || [];
-  const habitBody = habitLineChart(habitList, year, monthIndex);
+  const habitBody = habitLineChart(chartHabits(), year, monthIndex);
 
   const writtenDays = monthDays.filter((dt) => {
     const day = dayEntry(dt);
@@ -2520,6 +2554,13 @@ function onInput(e) {
 
   if (el.classList && el.classList.contains('notes-area')) noteTyped(el);
 
+  const nameFor = el.getAttribute('data-habit-name');
+  if (nameFor) {
+    const h = habits().find((x) => x.id === nameFor);
+    if (h) { h.name = el.value; touch(); }
+    return;
+  }
+
   const bind = el.getAttribute('data-bind');
   if (bind) {
     setPath(state.doc, bind, el.type === 'checkbox' ? el.checked : el.value);
@@ -2697,9 +2738,20 @@ function onClick(e) {
   if (delHabit) {
     const list = habits();
     const idx = list.findIndex((h) => h.id === delHabit);
-    if (idx >= 0) list.splice(idx, 1);
-    touch();
-    route();
+    if (idx >= 0) {
+      const [gone] = list.splice(idx, 1);
+      if (!Array.isArray(state.doc.habitsArchived)) state.doc.habitsArchived = [];
+      state.doc.habitsArchived.push({ ...gone, archivedAt: Date.now() });
+      touch();
+      route();
+      showUndo(`"${gone.name}" removed. Its ticked days are kept.`, () => {
+        const back = (state.doc.habitsArchived || []).findIndex((h) => h.id === gone.id);
+        if (back >= 0) state.doc.habitsArchived.splice(back, 1);
+        habits().push(gone);
+        touch();
+        route();
+      });
+    }
     return;
   }
 
@@ -3161,6 +3213,16 @@ function bindShell() {
     if (e.target === pickerEls.sheet) closePicker();
   });
 
+  // A rename is committed when she leaves the field: the page is drawn again
+  // from the saved name, so no copy of the old one can linger anywhere.
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el && el.getAttribute && el.getAttribute('data-habit-name')) route();
+  });
+  document.addEventListener('keydown', (e) => {
+    const el = e.target;
+    if (e.key === 'Enter' && el && el.getAttribute && el.getAttribute('data-habit-name')) { el.blur(); }
+  });
   window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flush(true);
