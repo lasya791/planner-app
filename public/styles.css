@@ -2929,3 +2929,6 @@ body::after,
   border-color: rgba(220, 192, 150, 0.78);
   color: rgba(220, 192, 150, 0.88);
 }
+
+/* the stamp sits on top of the page, never tucked behind a card */
+body::after { z-index: 6; }
