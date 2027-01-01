@@ -1,7 +1,7 @@
 {
   "name": "Planner",
   "short_name": "Planner",
-  "description": "A calm 2027 planner that works in any browser",
+  "description": "A calm planner that works in any browser",
   "start_url": "/#/day",
   "scope": "/",
   "display": "standalone",
