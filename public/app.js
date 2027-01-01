@@ -1504,6 +1504,37 @@ function showUndo(text, undo) {
   if (btn) btn.addEventListener('click', () => { kill(); undo(); });
 }
 
+// Deleting a habit asks which of two things she means, and the safe answer is
+// the one already under her thumb: keep the days she did, or take it all.
+function askHabitDelete(habit, onKeep, onWipe) {
+  const old = document.getElementById('ask-bar');
+  if (old) old.remove();
+  const bar = document.createElement('div');
+  bar.id = 'ask-bar';
+  bar.className = 'undo-bar ask-bar';
+  bar.setAttribute('role', 'dialog');
+  bar.setAttribute('aria-label', `Remove ${habit.name}`);
+  bar.innerHTML = `
+    <div class="ask-text">
+      <strong>Remove “${esc(habit.name)}”?</strong>
+      <span class="ask-keep-note">Keep the days you did: the habit leaves the list, the days stay in your graphs.</span>
+      <span class="ask-wipe-note">Delete it all: the habit and every day you ticked go with it.</span>
+    </div>
+    <button type="button" id="ask-keep" class="ask-primary">Keep the days you did</button>
+    <button type="button" id="ask-wipe" class="ask-wipe">Delete it all</button>
+    <button type="button" id="ask-cancel" class="ask-cancel">Cancel</button>`;
+  document.body.appendChild(bar);
+  const kill = () => { const el = document.getElementById('ask-bar'); if (el) el.remove(); };
+  bar.querySelector('#ask-keep').addEventListener('click', () => { kill(); onKeep(); });
+  bar.querySelector('#ask-wipe').addEventListener('click', () => { kill(); onWipe(); });
+  bar.querySelector('#ask-cancel').addEventListener('click', kill);
+  document.addEventListener('keydown', function esc(e) {
+    if (e.key === 'Escape') { kill(); document.removeEventListener('keydown', esc); }
+  });
+  const keep = bar.querySelector('#ask-keep');
+  if (keep) keep.focus();
+}
+
 function closeHabitPalette() {
   const old = document.getElementById('habit-palette');
   if (old) old.remove();
@@ -2739,17 +2770,26 @@ function onClick(e) {
     const list = habits();
     const idx = list.findIndex((h) => h.id === delHabit);
     if (idx >= 0) {
-      const [gone] = list.splice(idx, 1);
-      if (!Array.isArray(state.doc.habitsArchived)) state.doc.habitsArchived = [];
-      state.doc.habitsArchived.push({ ...gone, archivedAt: Date.now() });
-      touch();
-      route();
-      showUndo(`"${gone.name}" removed. Its ticked days are kept.`, () => {
+      const gone = list[idx];
+      const putBack = () => {
         const back = (state.doc.habitsArchived || []).findIndex((h) => h.id === gone.id);
         if (back >= 0) state.doc.habitsArchived.splice(back, 1);
-        habits().push(gone);
+        if (!habits().some((h) => h.id === gone.id)) habits().push(gone);
         touch();
         route();
+      };
+      askHabitDelete(gone, () => {
+        list.splice(idx, 1);
+        if (!Array.isArray(state.doc.habitsArchived)) state.doc.habitsArchived = [];
+        state.doc.habitsArchived.push({ ...gone, archivedAt: Date.now() });
+        touch();
+        route();
+        showUndo(`"${gone.name}" is off the list. The days you did are kept.`, putBack);
+      }, () => {
+        list.splice(idx, 1);
+        touch();
+        route();
+        showUndo(`"${gone.name}" and its days are gone.`, putBack);
       });
     }
     return;
