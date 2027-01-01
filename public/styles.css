@@ -3191,11 +3191,25 @@ textarea.lined:focus,
 .three-row:focus-within { border-bottom-color: var(--line); }
 /* single-line writing (a template's "Today is about", the month's one line)
    gets the same treatment: no ring, no box - the rule under it is the cue */
+/* one rule, square ends, the same beige as the ruled areas below it: no
+   radius (a radius curls the border up at the ends), no accent colour */
+.single-line,
+textarea.single-line {
+  border-radius: 0 !important;
+  border-bottom: 1px solid var(--line-soft) !important;
+}
 .single-line:focus,
 textarea.single-line:focus {
   box-shadow: none !important;
   outline: 0;
-  border-bottom-color: var(--line);
+  border-bottom-color: var(--line) !important;
+}
+/* a goal row draws its own single rule; the field inside it draws none, so
+   there is never a second line and never a curl */
+.goal input[type="text"],
+.goal textarea.grow {
+  border-bottom: 0 !important;
+  border-radius: 0 !important;
 }
 /* ---- the suede ---------------------------------------------------------
    Chocolate leather, the colour she approved, with her cover's grain on it
