@@ -252,10 +252,48 @@ function sealedPath(userId) {
   return `sealed/${userId}.json`;
 }
 
+// Accounts are read from the users table when the database has one, and from
+// the old shared document otherwise. The document is still read as a fallback
+// so an account made before the table existed can always sign in, and it is
+// still written so nothing depends on one copy alone.
+let accountsMigrated = false;
+
+async function migrateAccounts() {
+  if (accountsMigrated || !store.listUsers) return;
+  accountsMigrated = true;
+  try {
+    const doc = await store.getJSON(USERS_PATH);
+    const users = doc && Array.isArray(doc.users) ? doc.users : [];
+    const known = await store.listUsers();
+    const have = new Set(known.map((u) => String(u.id)));
+    let moved = 0;
+    for (const user of users) {
+      if (!user || !user.id || !user.email || !user.passwordHash) continue;
+      if (have.has(String(user.id))) continue;
+      await store.createUser({ id: user.id, email: normaliseEmail(user.email), passwordHash: user.passwordHash });
+      moved += 1;
+    }
+    if (moved) console.log(`migrated ${moved} accounts into the users table`);
+  } catch (err) {
+    accountsMigrated = false;
+    console.error('account migration failed', err && err.message);
+  }
+}
+
 async function readUsers() {
-  const data = await store.getJSON(USERS_PATH);
-  if (!data || !Array.isArray(data.users)) return { users: [] };
-  return data;
+  const doc = await store.getJSON(USERS_PATH);
+  const fromDoc = doc && Array.isArray(doc.users) ? doc.users : [];
+  if (!store.listUsers) return { users: fromDoc };
+  try {
+    await migrateAccounts();
+    const fromTable = await store.listUsers();
+    const seen = new Set(fromTable.map((u) => normaliseEmail(u.email)));
+    const merged = fromTable.concat(fromDoc.filter((u) => u && !seen.has(normaliseEmail(u.email))));
+    return { users: merged };
+  } catch (err) {
+    console.error('read users table failed', err && err.message);
+    return { users: fromDoc };
+  }
 }
 
 /* --------------------------------- routes -------------------------------- */
@@ -322,6 +360,18 @@ app.post('/api/signup', async (req, res) => {
     };
 
     let created = false;
+    if (store.createUser) {
+      try {
+        await store.createUser(user);
+        created = true;
+      } catch (err) {
+        // A unique index on the email means a racing signup loses here.
+        if (err && err.code === '23505') {
+          return res.status(409).json({ error: 'There is already an account with that email. Sign in instead.' });
+        }
+        console.error('users table insert failed', err && err.message);
+      }
+    }
     await store.updateJSON(USERS_PATH, (draft) => {
       if (!draft || !Array.isArray(draft.users)) draft = { users: [] };
       if (draft.users.some((u) => u.email === email)) return draft;
@@ -360,6 +410,9 @@ app.post('/api/login', async (req, res) => {
       // must never block the sign-in itself.
       try {
         const upgraded = await hashPassword(password);
+        if (store.setPasswordHash) {
+          try { await store.setPasswordHash(user.id, upgraded); } catch (err) { console.error('hash update in table failed', err && err.message); }
+        }
         await store.updateJSON(USERS_PATH, (draft) => {
           if (!draft || !Array.isArray(draft.users)) return draft;
           const row = draft.users.find((u) => u.id === user.id);

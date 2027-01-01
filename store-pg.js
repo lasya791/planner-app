@@ -111,6 +111,59 @@ async function migrateFrom(sourceUrl) {
   }
 }
 
+/* --------------------------------- accounts -------------------------------
+ * Accounts live in their own table rather than inside one shared JSON
+ * document: a unique index on the email makes a duplicate account impossible
+ * even when two signups arrive at once, and a login reads one row instead of
+ * the whole user list.
+ */
+let accountsReady = null;
+
+function ensureAccounts() {
+  if (!accountsReady) {
+    accountsReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id text PRIMARY KEY,
+        email text NOT NULL,
+        password_hash text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `).then(() => pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (lower(email))'))
+      .catch((err) => {
+        accountsReady = null;
+        throw err;
+      });
+  }
+  return accountsReady;
+}
+
+async function listUsers() {
+  await ensureAccounts();
+  const res = await pool.query('SELECT id, email, password_hash AS "passwordHash", created_at AS "createdAt" FROM users');
+  return res.rows.map((r) => ({
+    id: r.id,
+    email: r.email,
+    passwordHash: r.passwordHash,
+    createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt,
+  }));
+}
+
+async function createUser(user) {
+  await ensureAccounts();
+  await pool.query(
+    `INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)
+     ON CONFLICT (id) DO NOTHING`,
+    [user.id, user.email, user.passwordHash]
+  );
+  return user;
+}
+
+async function setPasswordHash(id, hash) {
+  await ensureAccounts();
+  const res = await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [id, hash]);
+  return res.rowCount > 0;
+}
+
 async function deleteJSON(path) {
   await ensureSchema();
   await pool.query('DELETE FROM documents WHERE path = $1', [path]);
@@ -122,4 +175,4 @@ async function ping() {
   return true;
 }
 
-module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres' };
+module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', listUsers, createUser, setPasswordHash };
