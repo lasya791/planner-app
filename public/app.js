@@ -46,6 +46,8 @@ const state = {
   baselineSize: 0,
   shrinkOk: false,
   recoveryEnrolled: false,
+  lastSealed: null,
+  snapshotTimer: null,
   bannerKind: null,
   recoveryText: null,
   view: 'day',
@@ -648,6 +650,31 @@ function touch() {
   setSave('saving');
   clearTimeout(state.saveTimer);
   state.saveTimer = setTimeout(() => flush(), 700);
+  scheduleSnapshot();
+}
+
+// An encrypted copy of the document as it stands, kept in memory only. The
+// browser will not finish an async encryption while a tab is closing, so the
+// ciphertext has to exist before that moment. Nothing here touches storage.
+function scheduleSnapshot() {
+  if (!state.dek || !state.doc) return;
+  clearTimeout(state.snapshotTimer);
+  state.snapshotTimer = setTimeout(() => {
+    const doc = state.doc;
+    cryptoLib().encryptDoc(state.dek, doc)
+      .then((sealed) => { state.lastSealed = sealed; })
+      .catch(() => { /* the next save will try again */ });
+  }, 0);
+}
+
+// Called on the way out. Writing the local copy is synchronous and comes
+// first; the network attempt is a bonus and is skipped when the body is too
+// big for a keepalive request to carry, which is most of the time on a planner
+// with a year in it.
+function leaveSafely() {
+  if (state.dek && state.doc && state.dirty && state.lastSealed) savePending(state.lastSealed);
+  const big = state.lastSealed && JSON.stringify(state.lastSealed).length > 60000;
+  if (!big) flush(true);
 }
 
 async function flush(keepalive) {
@@ -4573,17 +4600,10 @@ function bindShell() {
   });
   window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flush(true);
+    if (document.visibilityState === 'hidden') leaveSafely();
   });
-  window.addEventListener('pagehide', () => {
-    flush(true);
-    // A tab closing mid-keystroke gets one last encrypted copy on this device,
-    // so the next visit can offer it back instead of losing it.
-    if (state.dek && state.doc && state.dirty && !state.inflight) {
-      cryptoLib().encryptDoc(state.dek, state.doc).then((sealed) => savePending(sealed)).catch(() => { /* nothing else to do */ });
-    }
-  });
-  window.addEventListener('beforeunload', () => flush(true));
+  window.addEventListener('pagehide', leaveSafely);
+  window.addEventListener('beforeunload', leaveSafely);
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       els.accountMenu.classList.add('hidden');

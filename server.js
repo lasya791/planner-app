@@ -716,7 +716,7 @@ function isSealed(b) {
 const SEALED_MAX_BYTES = 7.5 * 1024 * 1024;
 const HISTORY_VERSIONS = 10;
 // Two versions closer together than this are not worth two of the ten slots.
-const HISTORY_MIN_GAP_MS = 2 * 60 * 1000;
+const HISTORY_MIN_GAP_MS = Number(process.env.HISTORY_MIN_GAP_MS || 2 * 60 * 1000);
 
 function sealedSize(sealed) {
   if (!sealed || !sealed.ct) return 0;
@@ -744,7 +744,12 @@ async function keepVersion(userId, record) {
   try {
     const list = await readVersionIndex(userId);
     if (list.some((v) => v.savedAt === record.updatedAt)) return;
-    if (list.length && list[0].savedAt - record.updatedAt < HISTORY_MIN_GAP_MS) return;
+    // Snapshots are spaced out so ten of them cover a useful stretch of time
+    // rather than ten seconds. The comparison is in both directions: the copy
+    // being replaced is often NEWER than the newest snapshot, because the
+    // current copy has moved on since the last one was taken, and that is
+    // exactly the state worth keeping.
+    if (list.length && Math.abs(list[0].savedAt - record.updatedAt) < HISTORY_MIN_GAP_MS) return;
     const entry = { savedAt: record.updatedAt, size: sealedSize(record) };
     await store.putJSON(versionPath(userId, record.updatedAt), {
       iv: record.iv, ct: record.ct, updatedAt: record.updatedAt,
