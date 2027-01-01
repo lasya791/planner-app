@@ -751,7 +751,12 @@ app.get('/api/push/schedule', async (req, res) => {
 /* --------------------------------- static -------------------------------- */
 
 const publicDir = path.join(__dirname, 'public');
-const BUILD_ID = Date.now().toString(36);
+// The stamp in every asset URL. On a host that runs several copies of this
+// file at once (Vercel), a per-process stamp would differ between them, so use
+// the deployment's own id there and fall back to the boot time elsewhere.
+const BUILD_ID = (process.env.BUILD_ID
+  || (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7)
+  || Date.now().toString(36));
 const indexHtml = require('node:fs')
   .readFileSync(path.join(publicDir, 'index.html'), 'utf8')
   .replace(/__V__/g, BUILD_ID);
@@ -803,12 +808,34 @@ async function purgeTestUsers() {
   }
 }
 
-app.listen(PORT, () => {
-  console.log(`planner listening on ${PORT} (store: ${store.backend})`);
+// Work that should happen once when a copy of the app starts, whether that is a
+// long-running server (Render) or a function that starts on demand (Vercel).
+let bootRan = false;
+function boot() {
+  if (bootRan) return;
+  bootRan = true;
   purgeTestUsers();
   if (process.env.MIGRATE_FROM && store.migrateFrom) {
     store.migrateFrom(process.env.MIGRATE_FROM)
       .then((n) => console.log(`migration finished: ${n} documents`))
       .catch((err) => console.error('migration failed', err && err.message));
   }
+}
+
+// A function host hands each request to the exported app, so the one-time work
+// runs on the first request instead of at listen time. It never delays a reply.
+app.use((req, res, next) => {
+  if (!bootRan) {
+    try { boot(); } catch (err) { console.error('boot failed', err && err.message); }
+  }
+  next();
 });
+
+module.exports = app;
+
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`planner listening on ${PORT} (store: ${store.backend})`);
+    boot();
+  });
+}
