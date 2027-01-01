@@ -180,6 +180,7 @@ function normaliseDoc(doc) {
     if (!h.id) h.id = newId();
     if (!h.checks || typeof h.checks !== 'object') h.checks = {};
   });
+  assignHabitColours(d);
   return d;
 }
 
@@ -1302,6 +1303,25 @@ function renderJournal() {
 const HABIT_DOTS = ['var(--dot-1)', 'var(--dot-2)', 'var(--dot-3)', 'var(--dot-4)', 'var(--dot-5)', 'var(--dot-6)', 'var(--dot-7)', 'var(--dot-8)', 'var(--dot-9)', 'var(--dot-10)'];
 function habitColor(i) { return HABIT_DOTS[i % HABIT_DOTS.length]; }
 
+// Each habit keeps the colour it was given, so adding or removing one never
+// repaints the others, and two habits on screen never share a hue.
+function nextHabitColor() {
+  const used = new Set(habits().map((h) => h.color).filter(Boolean));
+  const free = HABIT_DOTS.find((c) => !used.has(c));
+  return free || HABIT_DOTS[habits().length % HABIT_DOTS.length];
+}
+
+function assignHabitColours(d) {
+  const seen = new Set();
+  (d.habits || []).forEach((h, i) => {
+    if (!h.color || HABIT_DOTS.indexOf(h.color) === -1 || seen.has(h.color)) {
+      const free = HABIT_DOTS.find((c) => !seen.has(c));
+      h.color = free || HABIT_DOTS[i % HABIT_DOTS.length];
+    }
+    seen.add(h.color);
+  });
+}
+
 function habitCount(habit, monthKey, total) {
   let done = 0;
   for (let i = 1; i <= total; i += 1) if (habit.checks && habit.checks[`${monthKey}-${pad(i)}`]) done += 1;
@@ -1330,7 +1350,7 @@ function habitsGraph(habitList, y, m, key, total) {
   }
   const rows = habitList.map((h, i) => {
     const done = habitCount(h, key, total);
-    return { label: h.name, value: done, display: `${Math.round((done / total) * 100)}%`, color: habitColor(i) };
+    return { label: h.name, value: done, display: `${Math.round((done / total) * 100)}%`, color: h.color || habitColor(i) };
   });
   const months = [];
   for (let back = 5; back >= 0; back -= 1) {
@@ -1367,7 +1387,7 @@ function habitRowsHTML(habitList, y, m, key, total) {
       const on = Boolean(h.checks && h.checks[k]);
       if (on) done += 1;
       const dow = new Date(y, m, i + 1).getDay();
-      return `<button class="cell dot ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" style="--dot:${habitColor(hi)}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button>`;
+      return `<button class="cell dot ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" style="--dot:${h.color || habitColor(hi)}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button>`;
     }).join('');
     return `<div class="hg-row" data-habit-row="${h.id}">
       <div class="hg-name"><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></div>
@@ -1970,7 +1990,7 @@ function habitLineChart(habitList, y, m) {
       if (h.checks && h.checks[`${key}-${pad(d)}`]) kept += 1;
       pts.push({ d, v: kept });
     }
-    return { name: h.name, color: habitColor(i), pts, total: kept };
+    return { name: h.name, color: h.color || habitColor(i), pts, total: kept };
   }).sort((a, b) => a.total - b.total);
   const top = Math.max(1, ...series.map((s) => s.total));
   const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
@@ -2321,7 +2341,7 @@ function addToList(path, value) {
   if (!Array.isArray(list)) return;
   if (path === 'yearGoals') list.push({ text: value, done: false });
   else if (path.endsWith('.goals')) list.push({ text: value, done: false });
-  else if (path === 'habits') list.push({ id: newId(), name: value, checks: {} });
+  else if (path === 'habits') list.push({ id: newId(), name: value, checks: {}, color: nextHabitColor() });
 }
 
 function onClick(e) {
