@@ -3594,3 +3594,20 @@ body,
   .hg-row .cell.dot { height: 38px; border-radius: 6px; }
   .hg-day { font-size: 10px; }
 }
+
+/* The one way into a forgotten login password, kept to a small line so it never
+   competes with signing in. */
+.auth-link {
+  display: block;
+  margin: 10px auto 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.auth-link:hover { color: var(--ink); }

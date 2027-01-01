@@ -34,9 +34,39 @@
         <span>Password</span>
         <input id="auth-password" name="password" type="password" autocomplete="current-password" required minlength="8" placeholder="at least 8 characters" />
       </label>
+      <p id="auth-done" class="auth-note" hidden></p>
       <p id="auth-error" class="auth-error" hidden></p>
       <button id="auth-submit" class="btn-primary" type="submit">Sign in</button>
       <p class="auth-note">One account, all your devices. Nothing to install.</p>
+      <button id="forgot-link" class="auth-link" type="button">Forgot your login password?</button>
+    </form>
+
+    <form id="forgot-form" class="hidden" novalidate>
+      <label class="field">
+        <span>Email</span>
+        <input id="forgot-email" type="email" inputmode="email" autocomplete="email" required placeholder="you@example.com" />
+      </label>
+      <label class="field">
+        <span>Recovery key</span>
+        <input id="forgot-key" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-..." />
+      </label>
+      <p id="forgot-error" class="auth-error" hidden></p>
+      <button id="forgot-go" class="btn-primary" type="submit">Continue</button>
+      <button id="forgot-back" class="ghost wide" type="button">Back to sign in</button>
+    </form>
+
+    <form id="forgot2-form" class="hidden" novalidate>
+      <label class="field">
+        <span>New password</span>
+        <input id="forgot-pass" type="password" autocomplete="new-password" required minlength="8" placeholder="at least 8 characters" />
+      </label>
+      <label class="field">
+        <span>New password again</span>
+        <input id="forgot-pass2" type="password" autocomplete="new-password" required minlength="8" placeholder="same again" />
+      </label>
+      <p id="forgot2-error" class="auth-error" hidden></p>
+      <button id="forgot2-go" class="btn-primary" type="submit">Set the new password</button>
+      <button id="forgot2-back" class="ghost wide" type="button">Back to sign in</button>
     </form>
   </div>
 </div>
@@ -55,6 +85,7 @@
       <button id="lock-go" class="btn-primary" type="submit">Unlock</button>
       <button id="lock-recovery-toggle" class="ghost wide" type="button">Use my recovery key instead</button>
     </form>
+    <p class="auth-note">Your recovery key is the only way back into what you wrote, and it can also reset your login password.</p>
     <button id="lock-signout" class="ghost wide" type="button">Not your planner? Sign out</button>
     <form id="lock-recovery-form" class="hidden">
       <label class="field">
@@ -160,6 +191,7 @@
       <div class="acct-size" id="acct-size"></div>
       <button id="acct-versions" class="ghost wide" type="button">Earlier saves</button>
       <button id="install-btn" class="ghost wide hidden" type="button">Install the app</button>
+      <button id="recovery-reset-btn" class="ghost wide" type="button">Add login reset with your recovery key</button>
       <button id="lock-now-btn" class="ghost wide" type="button">Lock now</button>
       <button id="change-pass-btn" class="ghost wide" type="button">Change passphrase</button>
       <button id="export-enc-btn" class="ghost wide" type="button">Encrypted backup</button>

@@ -341,6 +341,17 @@ async function readUsers() {
     await migrateAccounts();
     const fromTable = await store.listUsers();
     const seen = new Set(fromTable.map((u) => normaliseEmail(u.email)));
+    // The verifier hash lives in its own column, so carry it onto the merged
+    // record rather than losing it for accounts read from the table.
+    if (store.getRecoveryVerifier) {
+      await Promise.all(fromTable.map(async (u) => {
+        if (u.recoveryVerifierHash) return;
+        try {
+          const v = await store.getRecoveryVerifier(u.id);
+          if (v) u.recoveryVerifierHash = v;
+        } catch (err) { /* leave it missing */ }
+      }));
+    }
     const merged = fromTable.concat(fromDoc.filter((u) => u && !seen.has(normaliseEmail(u.email))));
     return { users: merged };
   } catch (err) {
@@ -384,7 +395,13 @@ app.get('/api/me', async (req, res) => {
       clearSession(res);
       return res.status(401).json({ error: 'not signed in' });
     }
-    return res.json({ email: user.email, createdAt: user.createdAt });
+    return res.json({
+      email: user.email,
+      createdAt: user.createdAt,
+      // Whether a login reset is already set up, so the page does not offer to
+      // do it twice.
+      recoveryReset: Boolean(user.recoveryVerifierHash),
+    });
   });
 });
 
@@ -484,6 +501,108 @@ app.post('/api/login', async (req, res) => {
   } catch (err) {
     console.error('login failed', err && err.message);
     return res.status(500).json({ error: 'Could not sign in just now. Try again in a moment.' });
+  }
+});
+
+/* ------------------------- login password reset --------------------------
+ * The recovery key stays in the browser. The page derives a verifier from it
+ * with a slow KDF and a salt we supply, and only that verifier is sent. What
+ * the server keeps is a hash of the verifier, which can reset a login password
+ * and nothing else: it has no path to the keyring, the ciphertext or the
+ * passphrase.
+ */
+
+// A salt per email that is stable, needs no storage and cannot be used to ask
+// whether an account exists: it is the same shape whether or not one does.
+function resetSalt(email) {
+  return crypto.createHmac('sha256', SESSION_SECRET)
+    .update(`reset-salt:${normaliseEmail(email)}`)
+    .digest('base64')
+    .replace(/[^A-Za-z0-9]/g, '')
+    .slice(0, 24);
+}
+
+app.get('/api/reset/salt', (req, res) => {
+  const email = normaliseEmail(req.query && req.query.email);
+  if (!validEmail(email)) return res.status(400).json({ error: 'That email address does not look right.' });
+  return res.json({ salt: resetSalt(email) });
+});
+
+// Enrolling is only ever done by someone already signed in, who has just typed
+// the recovery key in this browser.
+app.put('/api/recovery-verifier', requireUser, async (req, res) => {
+  try {
+    const verifier = String((req.body && req.body.verifier) || '');
+    if (verifier.length < 20 || verifier.length > 400) return res.status(400).json({ error: 'bad verifier' });
+    const hash = await hashPassword(verifier);
+    if (store.setRecoveryVerifier) {
+      await store.setRecoveryVerifier(req.userId, hash);
+    } else {
+      await store.updateJSON(USERS_PATH, (draft) => {
+        if (!draft || !Array.isArray(draft.users)) return draft;
+        const row = draft.users.find((u) => u.id === req.userId);
+        if (row) row.recoveryVerifierHash = hash;
+        return draft;
+      });
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('verifier save failed', err && err.message);
+    return res.status(503).json({ error: 'Could not save that just now.' });
+  }
+});
+
+// One answer for every failure, so the reply never says whether an account
+// exists: a wrong key, an unknown email and an account that never enrolled all
+// read the same.
+const RESET_FAIL = 'That email and recovery key do not match an account.';
+
+app.post('/api/reset', async (req, res) => {
+  try {
+    const email = normaliseEmail(req.body && req.body.email);
+    const verifier = String((req.body && req.body.verifier) || '');
+    const password = String((req.body && req.body.password) || '');
+    const ip = clientIp(req);
+    if (!(await limitHit(`reset:${ip}`, RESET_WINDOW_MS, RESET_MAX)).allowed) {
+      return res.status(429).json({ error: 'Too many tries. Wait a few minutes and try again.' });
+    }
+    if (!validEmail(email) || verifier.length < 20) return res.status(400).json({ error: RESET_FAIL });
+    if (password.length < 8) return res.status(400).json({ error: 'Use a password with at least 8 characters.' });
+    if (password.length > 200) return res.status(400).json({ error: 'That password is too long.' });
+
+    const data = await readUsers();
+    const user = data.users.find((u) => u.email === email);
+    let stored = user ? (user.recoveryVerifierHash || null) : null;
+    if (user && !stored && store.getRecoveryVerifier) {
+      try { stored = await store.getRecoveryVerifier(user.id); } catch (err) { stored = null; }
+    }
+    if (!user || !stored) {
+      // Spend the same time as a real check so the answer cannot be timed.
+      await hashPassword(verifier);
+      return res.status(400).json({ error: RESET_FAIL });
+    }
+    const ok = await checkPassword(verifier, stored);
+    if (!ok) return res.status(400).json({ error: RESET_FAIL });
+
+    const fresh = await hashPassword(password);
+    if (store.setPasswordHash) {
+      try { await store.setPasswordHash(user.id, fresh); } catch (err) { console.error('reset write failed', err && err.message); }
+    }
+    await store.updateJSON(USERS_PATH, (draft) => {
+      if (!draft || !Array.isArray(draft.users)) return draft;
+      const row = draft.users.find((u) => u.id === user.id);
+      if (row) row.passwordHash = fresh;
+      return draft;
+    });
+    // A reset ends every session the account has, exactly like a logout.
+    if (store.bumpTokenVersion) {
+      try { await store.bumpTokenVersion(user.id); } catch (err) { console.error('reset revoke failed', err && err.message); }
+      forgetTokenVersion(user.id);
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('reset failed', err && err.message);
+    return res.status(503).json({ error: 'Could not reset that just now. Try again in a moment.' });
   }
 });
 

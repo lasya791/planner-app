@@ -135,6 +135,7 @@ function ensureAccounts() {
         created_at timestamptz NOT NULL DEFAULT now()
       )
     `).then(() => pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version integer NOT NULL DEFAULT 0'))
+      .then(() => pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_verifier_hash text'))
       .then(() => pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (lower(email))'))
       .catch((err) => {
         accountsReady = null;
@@ -169,6 +170,20 @@ async function setPasswordHash(id, hash) {
   await ensureAccounts();
   const res = await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [id, hash]);
   return res.rowCount > 0;
+}
+
+// The verifier is what the browser derives from the recovery key. Only a hash
+// of it is kept, and it can only ever reset a login password.
+async function setRecoveryVerifier(id, hash) {
+  await ensureAccounts();
+  const res = await pool.query('UPDATE users SET recovery_verifier_hash = $2 WHERE id = $1', [id, hash]);
+  return res.rowCount > 0;
+}
+
+async function getRecoveryVerifier(id) {
+  await ensureAccounts();
+  const res = await pool.query('SELECT recovery_verifier_hash AS v FROM users WHERE id = $1', [id]);
+  return res.rows.length ? (res.rows[0].v || null) : null;
 }
 
 // Every session carries the account's token version. Raising it ends every
@@ -249,4 +264,4 @@ function isPooled() {
   return /-pooler\./.test(host);
 }
 
-module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', isPooled, poolMax, listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion, rateHit, pruneLimits };
+module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', isPooled, poolMax, listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion, rateHit, pruneLimits, setRecoveryVerifier, getRecoveryVerifier };

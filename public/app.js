@@ -45,6 +45,7 @@ const state = {
   // planner down to nothing asks first instead of quietly replacing it.
   baselineSize: 0,
   shrinkOk: false,
+  recoveryEnrolled: false,
   bannerKind: null,
   recoveryText: null,
   view: 'day',
@@ -904,6 +905,46 @@ async function syncBase() {
     const live = await api('GET', '/api/sealed');
     if (live && live.savedAt) state.baseSavedAt = live.savedAt;
   } catch (err) { /* the next save will say the same thing again */ }
+}
+
+// A verifier is derived from the recovery key in this browser with a slow KDF
+// and a salt the server hands out for this email. Only the verifier is sent,
+// never the key, and the server keeps only a hash of it. It can reset a login
+// password and nothing else: it cannot open the planner or change the
+// passphrase.
+async function deriveVerifier(email, recoveryText) {
+  const lib = cryptoLib();
+  if (!lib || !lib.available) throw new Error('This browser cannot do that. Open the planner in Safari or Chrome over https.');
+  const keyBytes = lib.decodeRecovery(recoveryText);
+  const res = await fetch(`/api/reset/salt?email=${encodeURIComponent(String(email || '').trim().toLowerCase())}`, { credentials: 'same-origin' });
+  const info = await res.json().catch(() => null);
+  if (!res.ok || !info || !info.salt) throw new Error('That recovery key could not be checked just now. Try again in a moment.');
+  const salt = new TextEncoder().encode(info.salt);
+  const base = await crypto.subtle.importKey('raw', keyBytes, 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 210000, hash: 'SHA-256' }, base, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// Quiet enrolment: no prompt, no badge. If it fails there is nothing to say,
+// and the Account line stays there for her to use when she wants it.
+async function enrollRecovery(recoveryText) {
+  try {
+    if (!recoveryText || !state.email) return false;
+    const verifier = await deriveVerifier(state.email, recoveryText);
+    const res = await fetch('/api/recovery-verifier', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ verifier }),
+    });
+    if (!res.ok) return false;
+    state.recoveryEnrolled = true;
+    const btn = document.getElementById('recovery-reset-btn');
+    if (btn) btn.classList.add('hidden');
+    return true;
+  } catch (err) {
+    return false;
+  }
 }
 
 function cryptoLib() {
@@ -4354,6 +4395,18 @@ function bindShell() {
   const versionsBtn = document.getElementById('acct-versions');
   if (versionsBtn) versionsBtn.addEventListener('click', openVersions);
 
+  const resetBtn = document.getElementById('recovery-reset-btn');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', async () => {
+      els.accountMenu.classList.add('hidden');
+      const typed = window.prompt('Type the recovery key you were given when you set the planner up. It is only used here in this browser to set up a way back into your login, and it is not sent anywhere.', '');
+      if (typed === null) return;
+      const done = await enrollRecovery(typed);
+      if (done) showBanner('Login reset is set up. Your recovery key can now reset your login password.');
+      else window.alert('That recovery key did not work, so nothing was changed.');
+    });
+  }
+
   // Another tab saving is not a reason to lose this one. The event carries no
   // data, only the fact that something was written.
   window.addEventListener('storage', (e) => {
@@ -4365,6 +4418,107 @@ function bindShell() {
       return;
     }
     showBannerAction('This planner was changed in another tab. Reload to see that copy.', 'Reload', () => { location.reload(); });
+  });
+
+  // Forgot login password: two steps, on the sign-in card, nothing else.
+  const authForm = document.getElementById('auth-form');
+  const forgotForm = document.getElementById('forgot-form');
+  const forgot2Form = document.getElementById('forgot2-form');
+  let resetKey = null;
+  let resetVerifier = null;
+
+  const showForgot = (which) => {
+    authForm.classList.toggle('hidden', which !== 'auth');
+    forgotForm.classList.toggle('hidden', which !== 'key');
+    forgot2Form.classList.toggle('hidden', which !== 'pass');
+    const errs = ['forgot-error', 'forgot2-error'];
+    errs.forEach((id) => { const el = document.getElementById(id); if (el) { el.hidden = true; el.textContent = ''; } });
+  };
+
+  const forgotLink = document.getElementById('forgot-link');
+  if (forgotLink) forgotLink.addEventListener('click', () => {
+    const typed = document.getElementById('auth-email').value.trim();
+    const box = document.getElementById('forgot-email');
+    if (box && typed) box.value = typed;
+    showForgot('key');
+  });
+  const forgotBack = document.getElementById('forgot-back');
+  if (forgotBack) forgotBack.addEventListener('click', () => { resetKey = null; resetVerifier = null; showForgot('auth'); });
+  const forgot2Back = document.getElementById('forgot2-back');
+  if (forgot2Back) forgot2Back.addEventListener('click', () => { resetKey = null; resetVerifier = null; showForgot('auth'); });
+
+  if (forgotForm) forgotForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('forgot-error');
+    const btn = document.getElementById('forgot-go');
+    const email = document.getElementById('forgot-email').value.trim();
+    const key = document.getElementById('forgot-key').value.trim();
+    if (!email || !key) {
+      errEl.textContent = 'Type the email and the recovery key.';
+      errEl.hidden = false;
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
+    try {
+      resetVerifier = await deriveVerifier(email, key);
+      resetKey = email;
+      document.getElementById('forgot-email').value = email;
+      showForgot('pass');
+    } catch (err) {
+      errEl.textContent = err.message || 'That recovery key could not be read.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Continue';
+    }
+  });
+
+  if (forgot2Form) forgot2Form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('forgot2-error');
+    const btn = document.getElementById('forgot2-go');
+    const pass = document.getElementById('forgot-pass').value;
+    const pass2 = document.getElementById('forgot-pass2').value;
+    if (pass.length < 8) {
+      errEl.textContent = 'Use a password with at least 8 characters.';
+      errEl.hidden = false;
+      return;
+    }
+    if (pass !== pass2) {
+      errEl.textContent = 'Those two passwords are not the same.';
+      errEl.hidden = false;
+      return;
+    }
+    if (!resetKey || !resetVerifier) { showForgot('key'); return; }
+    btn.disabled = true;
+    btn.textContent = 'Setting…';
+    try {
+      const res = await fetch('/api/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ email: resetKey, verifier: resetVerifier, password: pass }),
+      });
+      const info = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((info && info.error) || 'That did not work. Try again in a moment.');
+      resetKey = null;
+      resetVerifier = null;
+      showForgot('auth');
+      document.getElementById('auth-email').value = document.getElementById('forgot-email').value || '';
+      document.getElementById('auth-password').value = '';
+      const done = document.getElementById('auth-done');
+      if (done) {
+        done.textContent = 'Your login password is changed. Sign in with the new one; your writing still opens with your passphrase or your recovery key.';
+        done.hidden = false;
+      }
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Set the new password';
+    }
   });
 
   document.getElementById('signout').addEventListener('click', signOut);
@@ -4561,8 +4715,12 @@ async function finishSetup() {
   state.sealed = check.sealed;
   try { await api('DELETE', '/api/plaintext'); } catch (err) { /* nothing readable left */ }
   state.legacyPlaintext = false;
+  const keyText = state.recoveryText;
   state.recoveryText = null;
   enterApp();
+  // She has just confirmed she wrote the key down, so this is the moment to
+  // set up the login reset. Silent: nothing appears either way.
+  if (keyText) enrollRecovery(keyText);
 }
 
 function bindCrypto() {
@@ -4609,6 +4767,9 @@ function bindCrypto() {
     try {
       const text = document.getElementById('lock-recovery').value;
       await openWithKey(await cryptoLib().unwrapWithRecovery(text, state.keyring));
+      // She has the key in hand right now, so this is the moment to set the
+      // login reset up if it is not set up already. Silent on purpose.
+      if (!state.recoveryEnrolled) enrollRecovery(text);
     } catch (err) {
       errEl.textContent = err.message || 'Could not open with that key.';
       errEl.hidden = false;
@@ -4724,6 +4885,9 @@ async function boot() {
   try {
     const me = await api('GET', '/api/me');
     state.email = me.email;
+    state.recoveryEnrolled = Boolean(me && me.recoveryReset);
+    const resetBtn = document.getElementById('recovery-reset-btn');
+    if (resetBtn && state.recoveryEnrolled) resetBtn.classList.add('hidden');
     await openPlanner();
   } catch (err) {
     showAuth();
