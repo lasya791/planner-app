@@ -910,6 +910,11 @@ app.use(express.static(publicDir, {
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 app.get('*', (req, res) => {
+  // The app itself is one page and its routes live after the hash, so a path
+  // that looks like a file is a missing file, not a page. Answering it with
+  // the app would tell a browser a stylesheet had loaded when it had not.
+  const last = String(req.path || '').split('/').pop();
+  if (last.includes('.')) return res.status(404).type('text').send('Not found');
   if (!indexHtml) return res.status(404).type('text').send('Not found');
   res.setHeader('Cache-Control', 'no-cache, must-revalidate');
   return res.type('html').send(indexHtml);
