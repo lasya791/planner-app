@@ -2977,3 +2977,17 @@ textarea:focus { outline: 0; border-color: var(--dot, var(--accent)); box-shadow
   .card-head-row { flex-wrap: wrap; row-gap: 2px; }
   .card-head-row .card-count { flex: 1 0 100%; text-align: right; }
 }
+
+/* the one native control left: a dropdown, drawn as paper with a small
+   hand-drawn chevron instead of the browser's grey box */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 2.2 L6 6.1 L10.5 2.2' fill='none' stroke='%236b5b4d' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: 28px;
+}
+[data-theme="dark"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 2.2 L6 6.1 L10.5 2.2' fill='none' stroke='%23e0cdb2' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
