@@ -1416,7 +1416,16 @@ function refreshScrollCues(root) {
 let growTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(growTimer);
-  growTimer = setTimeout(() => { growAll(els.view); applyRuleMetrics(els.view); }, 120);
+  growTimer = setTimeout(() => {
+    growAll(els.view);
+    applyRuleMetrics(els.view);
+    // A chart drawn for a desk width cannot just be squeezed into a phone: the
+    // lettering inside it shrinks with the box. Redraw it at the new width.
+    if (state.doc && Math.abs(chartWidth(true) - lastChartW) > 24) route();
+  }, 120);
+});
+window.addEventListener('orientationchange', () => {
+  setTimeout(() => { if (state.doc) route(); }, 260);
 });
 
 // Keep the tab row pinned to its start whenever every tab already fits, so a
@@ -1532,6 +1541,7 @@ function route() {
   growAll(els.view);
   applyRuleMetrics(els.view);
   refreshScrollCues(els.view);
+  lastChartW = chartWidth(true);
   if (state.routeNote) {
     const note = document.createElement('p');
     note.className = 'page-note';
@@ -2080,7 +2090,9 @@ function habitsGraph(habitList, y, m, key, total) {
     <section class="card money-wide">
       <div class="card-head-row"><h3 class="card-title">The last six months</h3><span class="card-count">${avg}% average across the ${monthsWithData.length} month${monthsWithData.length === 1 ? '' : 's'} with data</span></div>
       <p class="chart-sub">Share of all habit days you kept, month by month, from ${months[0].full} to ${months[months.length - 1].full}. Months before a habit existed are left out.</p>
-      ${habitsLine(months)}
+      ${monthsWithData.length > 1
+        ? habitsLine(months)
+        : `<div class="chart-single"><p class="single-value">${Math.round(monthsWithData[0].value)}%</p><p class="single-label">of the days you kept in ${esc(monthsWithData[0].full)}${monthsWithData[0].partial ? ', counted to today' : ''}. A line appears here once there are two months to compare.</p></div>`}
     </section>
   </div>`;
 }
@@ -2189,6 +2201,9 @@ function archivedBlock() {
 const MOOD_SCORE = { low: 1, flat: 2, okay: 3, good: 4, great: 5 };
 const MOOD_WORD = ['', 'Low', 'Flat', 'Okay', 'Good', 'Great'];
 
+// The width the last render was drawn at, so a window change can be noticed.
+let lastChartW = 0;
+
 // A chart is drawn in the width it will actually be shown at. A drawing made
 // at 640 wide and squeezed into a phone shrinks its own numbers to a smudge;
 // drawn at the phone's own width, a 10px number is 10px on the glass.
@@ -2244,18 +2259,34 @@ function habitSinceMonth(h) {
 
 // Days of that month the habit could have been kept: from the day it was added,
 // and only up to today when the month is this one.
+function habitEndMonth(h) {
+  if (!h || !h.archivedAt) return null;
+  const d = new Date(h.archivedAt);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+}
+
 function habitCountedDays(h, y, m) {
   const key = `${y}-${pad(m + 1)}`;
   const end = daysCountedIn(y, m);
   if (!end) return 0;
   const since = habitSinceMonth(h);
   if (since && since > key) return 0;
+  // A habit she deleted stops counting from the month she deleted it, so it
+  // cannot pull the six-month average down after it is gone.
+  const until = habitEndMonth(h);
+  if (until && until < key) return 0;
   let start = 1;
   if (since === key) {
     const d = Number(String((h && h.since) || `${key}-01`).slice(8, 10));
     if (d >= 1) start = d;
   }
-  return Math.max(0, end - start + 1);
+  let stop = end;
+  if (until === key) {
+    const d = new Date(h.archivedAt).getDate();
+    if (d >= 1) stop = Math.min(end, d);
+  }
+  return Math.max(0, stop - start + 1);
 }
 
 function lastDays(n) {
@@ -2816,7 +2847,7 @@ function renderMoney() {
             { label: 'Expenses', value: t.expenses, color: 'var(--dot-1)' },
             { label: 'Out', value: t.out, color: 'var(--dot-9)' },
             { label: 'Left', value: t.left, color: 'var(--dot-3)' },
-          ])}
+          ], { max: (() => { const peak = Math.max(t.income, t.bills, t.expenses, t.out, Math.abs(t.left), 1); const st = moneyStep(peak); return Math.ceil(peak / st) * st; })() })}
           <p class="money-note">${t.left < 0 ? `You are ${money(Math.abs(t.left))} over this month.` : `${money(t.left)} left of ${money(t.income)}.`}</p>
         </section>
         <section class="card">
@@ -3171,7 +3202,7 @@ function renderProgress() {
       days: series.days,
       pts: series.pts,
       avg: series.avg,
-      sub: `Share of each day's things you ticked, one dot per day, across ${MONTHS[monthIndex]} ${year}. A hollow ring is a day with nothing planned.`,
+      sub: `How much of each day you got through: the share of that day's things you ticked, or the share of habits you kept on a day with nothing written in three things. One mark per day, across ${MONTHS[monthIndex]} ${year}. A hollow ring is a day with nothing planned.`,
       label: `How much of each day got done in ${MONTHS[monthIndex]} ${year}`,
     })}
       <p class="chart-readout">Average ${series.avg}% · best ${series.best}% · lowest ${series.low}% · ${series.planned} day${series.planned === 1 ? '' : 's'} with something planned · ${series.nothing} with nothing planned${series.derived ? ` · ${series.derived} filled in from what was already written` : ''}</p>`
