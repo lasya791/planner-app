@@ -3079,14 +3079,12 @@ select,
   scrollbar-color: var(--line) transparent;
   padding-right: 4px;
   background-image:
-    linear-gradient(var(--card), rgba(0, 0, 0, 0)),
-    linear-gradient(rgba(0, 0, 0, 0), var(--card)),
-    radial-gradient(farthest-side at 50% 0, rgba(74, 56, 34, 0.16), rgba(0, 0, 0, 0)),
-    radial-gradient(farthest-side at 50% 100%, rgba(74, 56, 34, 0.16), rgba(0, 0, 0, 0));
-  background-position: 0 0, 0 100%, 0 0, 0 100%;
-  background-size: 100% 18px, 100% 18px, 100% 10px, 100% 10px;
+    radial-gradient(farthest-side at 50% 0, rgba(74, 56, 34, 0.13), rgba(0, 0, 0, 0)),
+    radial-gradient(farthest-side at 50% 100%, rgba(74, 56, 34, 0.13), rgba(0, 0, 0, 0));
+  background-position: 0 0, 0 100%;
+  background-size: 100% 12px, 100% 12px;
   background-repeat: no-repeat;
-  background-attachment: local, local, scroll, scroll;
+  background-attachment: scroll, scroll;
 }
 .scroll-list::-webkit-scrollbar { width: 7px; }
 .scroll-list::-webkit-scrollbar-track { background: transparent; }
