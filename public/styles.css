@@ -582,19 +582,9 @@ a { color: inherit; text-decoration: none; }
 .week-day .d { font-family: var(--serif); font-size: 20px; }
 .week-col textarea {
   flex: 1;
-  border: 0;
-  background-color: transparent;
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 23px,
-    var(--line-soft) 23px,
-    var(--line-soft) 24px
-  );
+  min-height: 240px;
   resize: none;
-  outline: none;
   font-size: 13.5px;
-  line-height: 24px;
   color: var(--ink);
 }
 .week-habits { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
@@ -642,9 +632,17 @@ a { color: inherit; text-decoration: none; }
 }
 .three-row.done input[type="text"] { color: var(--muted); text-decoration: line-through; }
 
-.lined {
-  --lh: 34px;
+/* Ruled writing areas. One pitch, one line-height, one rule position: the
+   rule is drawn exactly where the text baseline sits, so every line of
+   writing lands on a rule and a wrapped line keeps its place. --rule-y is
+   measured in the browser from the real font (see applyRuleMetrics) because
+   the baseline moves with the platform's font, not with our guess.        */
+.lined,
+.week-col textarea {
+  --pitch: 30px;
+  --rule-y: 23px;
   width: 100%;
+  max-width: 100%;
   min-height: 300px;
   border: 0;
   outline: none;
@@ -653,13 +651,21 @@ a { color: inherit; text-decoration: none; }
   background-image: repeating-linear-gradient(
     to bottom,
     transparent 0,
-    transparent calc(var(--lh) - 1px),
-    var(--line-soft) calc(var(--lh) - 1px),
-    var(--line-soft) var(--lh)
+    transparent calc(var(--rule-y) - 1px),
+    var(--line-soft) calc(var(--rule-y) - 1px),
+    var(--line-soft) var(--rule-y),
+    transparent var(--rule-y),
+    transparent var(--pitch)
   );
-  line-height: var(--lh);
+  background-repeat: repeat-y;
+  background-position: 0 0;
+  background-clip: padding-box;
+  background-size: 100% var(--pitch);
+  line-height: var(--pitch);
   font-size: 15.5px;
   padding: 0;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
 }
 
 .single-line {
@@ -1014,7 +1020,9 @@ a { color: inherit; text-decoration: none; }
 .journal-card .lined {
   background-image:
     linear-gradient(to right, transparent 0 26px, rgba(108, 60, 60, 0.18) 26px 27px, transparent 27px),
-    repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--lh) - 1px), var(--line-soft) calc(var(--lh) - 1px), var(--line-soft) var(--lh));
+    repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--rule-y) - 1px), var(--line-soft) calc(var(--rule-y) - 1px), var(--line-soft) var(--rule-y), transparent var(--rule-y), transparent var(--pitch));
+  background-size: 100% 100%, 100% var(--pitch);
+  background-repeat: no-repeat, repeat-y;
   padding-left: 38px;
 }
 .journal-foot {
@@ -1246,17 +1254,8 @@ body {
 }
 
 /* --- an empty journal page that invites writing --- */
-.lined, textarea.lined {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent calc(1.9em - 1px),
-    var(--line-soft) calc(1.9em - 1px),
-    var(--line-soft) 1.9em
-  );
-  background-position: 0 0;
-  line-height: 1.9;
-}
+/* the rules themselves live in the .lined block above; nothing overrides
+   their pitch or their position here. */
 .journal-prompt, .prompt { font-family: var(--serif); font-size: 19px; color: var(--soft); }
 
 /* --- progress charts --- */

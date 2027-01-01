@@ -925,6 +925,30 @@ function autoGrow(el) {
   el.style.height = next ? `${next}px` : '';
 }
 
+// The ruled boxes put their rule on the text baseline. Where that baseline
+// sits inside a line depends on the platform's font, so it is measured rather
+// than guessed: half the leading plus the font's own ascent.
+function applyRuleMetrics(root) {
+  const scope = root || document;
+  const boxes = scope.querySelectorAll ? scope.querySelectorAll('.lined, .week-col textarea') : [];
+  if (!boxes.length) return;
+  const ctx = document.createElement('canvas').getContext('2d');
+  boxes.forEach((el) => {
+    const cs = getComputedStyle(el);
+    const pitch = parseFloat(cs.lineHeight) || 30;
+    const size = parseFloat(cs.fontSize) || 15.5;
+    ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${size}px ${cs.fontFamily}`;
+    const m = ctx.measureText('Hxg');
+    const asc = m.fontBoundingBoxAscent;
+    const desc = m.fontBoundingBoxDescent;
+    const baseline = (asc != null && desc != null)
+      ? (pitch - (asc + desc)) / 2 + asc
+      : pitch - size * 0.26;
+    el.style.setProperty('--pitch', `${pitch}px`);
+    el.style.setProperty('--rule-y', `${Math.round(baseline * 10) / 10}px`);
+  });
+}
+
 function growAll(root) {
   const scope = root || els.view;
   if (!scope || !scope.querySelectorAll) return;
@@ -946,7 +970,7 @@ function refreshScrollCues(root) {
 let growTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(growTimer);
-  growTimer = setTimeout(() => growAll(els.view), 120);
+  growTimer = setTimeout(() => { growAll(els.view); applyRuleMetrics(els.view); }, 120);
 });
 
 // Keep the tab row pinned to its start whenever every tab already fits, so a
@@ -1026,6 +1050,7 @@ function route() {
 
   relaxSpelling(els.view);
   growAll(els.view);
+  applyRuleMetrics(els.view);
   refreshScrollCues(els.view);
   if (!sameView) window.scrollTo({ top: 0 });
 }
@@ -1170,7 +1195,7 @@ function renderWeek() {
         <span class="dow">${label}</span>
         <span class="d">${day.getDate()}</span>
       </button>
-      <textarea data-bind="days.${k}.plan" placeholder="…">${esc(entry.plan || '')}</textarea>
+      <textarea class="lined" data-bind="days.${k}.plan" placeholder="…">${esc(entry.plan || '')}</textarea>
     </div>`;
   }).join('');
 
@@ -2064,6 +2089,7 @@ function renderMoney() {
     </div>`;
   relaxSpelling(els.view);
   growAll(els.view);
+  applyRuleMetrics(els.view);
   refreshScrollCues(els.view);
 }
 
