@@ -2939,3 +2939,41 @@ body::after { z-index: 6; }
 @media (max-width: 720px) {
   body::after { content: none; }
 }
+
+/* ---- every field is paper, wherever it sits ----------------------------
+   An input on the leather must look like a slip of paper laid on it: cream
+   fill, dark ink, the stitched dashed edge, muted brown placeholder. Fields
+   that already have their own rule (the writing lines, the money rows) keep
+   it; this catches the ones that were still raw browser boxes. */
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+input[type="search"],
+input[type="date"],
+input[type="url"],
+select,
+textarea {
+  background-color: var(--card);
+  color: var(--ink);
+  border: 1px dashed var(--stitch);
+  border-radius: 9px;
+  padding: 9px 12px;
+}
+input::placeholder,
+textarea::placeholder { color: #8a7358; opacity: 1; }
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder { color: rgba(239, 224, 201, 0.62); }
+input:focus,
+select:focus,
+textarea:focus { outline: 0; border-color: var(--dot, var(--accent)); box-shadow: 0 0 0 3px rgba(146, 96, 69, 0.16); }
+
+/* the search field on the Journal page sits straight on the leather */
+.add-row input[type="text"] { background-color: var(--card); }
+
+/* on a phone the tag is wide, so the count drops to its own line instead of
+   being half-covered by it */
+@media (max-width: 720px) {
+  .card-head-row { flex-wrap: wrap; row-gap: 2px; }
+  .card-head-row .card-count { flex: 1 0 100%; text-align: right; }
+}
