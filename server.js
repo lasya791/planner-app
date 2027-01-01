@@ -739,7 +739,7 @@ async function readVersionIndex(userId) {
     .sort((a, b) => b.savedAt - a.savedAt);
 }
 
-async function keepVersion(userId, record) {
+async function keepVersion(userId, record, force) {
   if (!record || !record.ct || !record.updatedAt) return;
   try {
     const list = await readVersionIndex(userId);
@@ -749,7 +749,9 @@ async function keepVersion(userId, record) {
     // being replaced is often NEWER than the newest snapshot, because the
     // current copy has moved on since the last one was taken, and that is
     // exactly the state worth keeping.
-    if (list.length && Math.abs(list[0].savedAt - record.updatedAt) < HISTORY_MIN_GAP_MS) return;
+    // A restore always records the copy it replaces, spacing or not: undoing a
+    // restore is the one thing she is most likely to want right after doing it.
+    if (!force && list.length && Math.abs(list[0].savedAt - record.updatedAt) < HISTORY_MIN_GAP_MS) return;
     const entry = { savedAt: record.updatedAt, size: sealedSize(record) };
     await store.putJSON(versionPath(userId, record.updatedAt), {
       iv: record.iv, ct: record.ct, updatedAt: record.updatedAt,
@@ -885,8 +887,8 @@ app.post('/api/sealed/restore', requireUser, async (req, res) => {
     const record = { v: 1, alg: 'AES-256-GCM', iv: version.iv, ct: version.ct, updatedAt: Date.now() };
     await store.putJSON(sealedPath(req.userId), record);
     // The copy being replaced goes into the history too, so restoring is itself
-    // undoable.
-    if (current && current.ct) await keepVersion(req.userId, current);
+    // undoable, and it goes in even when it is inside the spacing window.
+    if (current && current.ct) await keepVersion(req.userId, current, true);
     return res.json({ savedAt: record.updatedAt, sealed: { iv: record.iv, ct: record.ct } });
   } catch (err) {
     console.error('restore failed', err && err.message);

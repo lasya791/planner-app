@@ -732,6 +732,7 @@ async function flush(keepalive) {
     if (answer && answer.savedAt) state.baseSavedAt = answer.savedAt;
     state.dirty = false;
     state.paused = false;
+    clearTimeout(state.retryTimer);
     state.baselineSize = Math.max(state.baselineSize, docLen);
     if (state.dek) clearPending();
     setSave('saved');
@@ -910,11 +911,21 @@ function conflictBanner(serverSavedAt) {
   keep.className = 'banner-btn';
   keep.textContent = 'Keep this tab';
   keep.addEventListener('click', () => {
+    // One click, one settled state. Any retry left over from the refused save
+    // is cancelled, and if a save is still in the air the keep waits for it
+    // rather than being dropped on the floor by the in-flight guard.
+    clearTimeout(state.retryTimer);
+    clearTimeout(state.saveTimer);
     state.baseSavedAt = Number(serverSavedAt) || 0;
     state.paused = false;
-    hideBanner();
     state.dirty = true;
-    flush();
+    hideBanner();
+    setSave('saving');
+    const go = () => {
+      if (state.inflight) { setTimeout(go, 120); return; }
+      flush();
+    };
+    go();
   });
   const load = document.createElement('button');
   load.type = 'button';
