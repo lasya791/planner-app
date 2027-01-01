@@ -3189,6 +3189,14 @@ textarea.lined:focus,
   outline: 0;
 }
 .three-row:focus-within { border-bottom-color: var(--line); }
+/* single-line writing (a template's "Today is about", the month's one line)
+   gets the same treatment: no ring, no box - the rule under it is the cue */
+.single-line:focus,
+textarea.single-line:focus {
+  box-shadow: none !important;
+  outline: 0;
+  border-bottom-color: var(--line);
+}
 /* ---- the suede ---------------------------------------------------------
    Chocolate leather, the colour she approved, with her cover's grain on it
    and nothing else: no fade, no vignette, no wash. The grain is a tile built
