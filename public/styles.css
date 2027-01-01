@@ -3066,6 +3066,38 @@ select,
   [data-theme="dark"] .card-title { margin-top: 0; }
 }
 
+/* Her words: a box that holds items scrolls inside itself, so the page never
+   grows taller as she adds. The list scrolls, the add row stays where it is,
+   and a soft shade at the edge says there is more below.                   */
+.scroll-list {
+  max-height: 268px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  padding-right: 4px;
+  background-image:
+    linear-gradient(var(--card), rgba(0, 0, 0, 0)),
+    linear-gradient(rgba(0, 0, 0, 0), var(--card)),
+    radial-gradient(farthest-side at 50% 0, rgba(74, 56, 34, 0.16), rgba(0, 0, 0, 0)),
+    radial-gradient(farthest-side at 50% 100%, rgba(74, 56, 34, 0.16), rgba(0, 0, 0, 0));
+  background-position: 0 0, 0 100%, 0 0, 0 100%;
+  background-size: 100% 18px, 100% 18px, 100% 10px, 100% 10px;
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
+}
+.scroll-list::-webkit-scrollbar { width: 7px; }
+.scroll-list::-webkit-scrollbar-track { background: transparent; }
+.scroll-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 99px; }
+.habit-scroll { max-height: 62vh; }
+.money-grid { align-items: stretch; }
+.money-grid .card { display: flex; flex-direction: column; }
+.money-grid .scroll-list { flex: 1 1 auto; min-height: 96px; }
+@media (max-width: 720px) {
+  .scroll-list { max-height: 40vh; }
+  .habit-scroll { max-height: 52vh; }
+}
+
 /* ---- the suede ---------------------------------------------------------
    Chocolate leather, the colour she approved, with her cover's grain on it
    and nothing else: no fade, no vignette, no wash. The grain is a tile built

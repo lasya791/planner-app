@@ -1068,7 +1068,7 @@ function goalRow(listPath, index, goal) {
 }
 
 function goalsBlock(listPath, list, placeholder) {
-  return `<div class="goals">${list.map((g, i) => goalRow(listPath, i, g)).join('')}</div>
+  return `<div class="goals scroll-list">${list.map((g, i) => goalRow(listPath, i, g)).join('')}</div>
     <div class="add-row">
       <textarea class="grow add-input" rows="1" data-add-input="${listPath}" placeholder="${esc(placeholder)}"></textarea>
       <button data-add="${listPath}">Add</button>
@@ -1560,9 +1560,11 @@ function renderHabits() {
         <button data-add="habits">Add</button>
       </div>
       ${habitList.length
-    ? `<div class="habit-grid">
-          <div class="hg-row hg-head"><div class="hg-name"></div><div class="hg-days">${headCells}</div><div class="hg-total"></div></div>
-          ${body}
+    ? `<div class="scroll-list habit-scroll">
+          <div class="habit-grid">
+            <div class="hg-row hg-head"><div class="hg-name"></div><div class="hg-days">${headCells}</div><div class="hg-total"></div></div>
+            ${body}
+          </div>
         </div>`
     : '<p class="empty-hint">Add your first habit above. Every day of the month gets a box to tick.</p>'}
     </section>`;
@@ -1934,7 +1936,7 @@ function moneyTable(title, list, key, kind, monthKey, total) {
       <h3 class="card-title">${title}</h3>
       <span class="card-count">${total == null ? '' : money(total)}</span>
     </div>
-    ${moneyRows(list, key, kind, monthKey)}
+    <div class="scroll-list">${moneyRows(list, key, kind, monthKey)}</div>
     <div class="add-row">
       <button class="ghost" data-add-row="finance.${monthKey}.${kind}">+ Add ${kind === 'income' ? 'income' : kind === 'bills' ? 'bill' : 'expense'}</button>
     </div>
