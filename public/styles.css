@@ -1667,6 +1667,17 @@ textarea.is-scrollable.is-scrolled {
 .progress-scatter .avg-label { font-size: 10.5px; font-weight: 650; fill: var(--muted); }
 .legend-item i.ring { background: transparent; border: 1px solid currentColor; border-radius: 50%; opacity: 0.55; }
 .habit-lines .axis { font-size: 9px; fill: var(--muted); }
+/* What each graph measures, in words, under its title */
+.chart-sub { margin: 2px 0 10px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.chart-note { margin: 8px 0 0; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+/* What each axis is, said in the page's own words so it stays readable when
+   the chart is squeezed into half a card or a phone */
+.chart-axis { margin: 7px 0 0; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+/* The name of each axis, in the same quiet hand as the tick numbers */
+.habit-lines .axis-title,
+.progress-scatter .axis-title,
+.money-line .axis-title { font-size: 9.5px; fill: var(--muted); letter-spacing: 0.02em; }
+.habit-graph .habit-lines { cursor: default; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--soft); }
 .legend-item i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
@@ -2729,8 +2740,7 @@ body {
 /* On the dark paper the deeper habit inks sit close to the card, so the bars
    and lines of the habits graph are lifted there. Same hues, just readable. */
 [data-theme="dark"] .habit-graph .bar-fill {
-  filter: brightness(1.12);
-  box-shadow: inset 0 0 0 1px rgba(255, 246, 232, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 246, 232, 0.26);
 }
 [data-theme="dark"] .habit-graph .habit-lines path { filter: brightness(1.1); }
 [data-theme="dark"] .habit-graph .habit-lines circle { filter: brightness(1.1); }

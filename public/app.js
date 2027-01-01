@@ -1993,17 +1993,20 @@ function habitCount(habit, monthKey, total) {
 
 function habitsLine(points) {
   if (!points.length) return '';
-  const W = 640, H = 150, pad = 26;
-  const step = points.length > 1 ? (W - pad * 2) / (points.length - 1) : 0;
-  const xy = points.map((p, i) => [pad + i * step, H - pad - (Math.min(100, p.value) / 100) * (H - pad * 2)]);
+  const W = 640, H = 200, L = 44, R = 44, T = 14, B = 44;
+  const step = points.length > 1 ? (W - L - R) / (points.length - 1) : 0;
+  const py = (v) => T + (1 - Math.min(100, Math.max(0, v)) / 100) * (H - T - B);
+  const xy = points.map((p, i) => [L + i * step, py(p.value)]);
+  const grid = [0, 50, 100].map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}%</text>`).join('');
   const d = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
-  const dots = xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" style="fill:var(--accent)"><title>${esc(points[i].label)}: ${Math.round(points[i].value)}%</title></circle>`).join('');
-  const labels = points.map((p, i) => `<text x="${xy[i][0].toFixed(1)}" y="${H - 6}" class="axis">${esc(p.label)}</text>`).join('');
-  return `<svg class="money-line" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Completion over the last six months">
-    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" style="stroke:var(--line)" stroke-width="1" />
+  const dots = xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" style="fill:var(--accent)"><title>${esc(points[i].label)}: ${Math.round(points[i].value)}% of that month's habit days</title></circle>`).join('');
+  const labels = points.map((p, i) => `<text x="${xy[i][0].toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${esc(p.label)}</text>`).join('');
+  return `<svg class="habit-lines" viewBox="0 0 ${W} ${H}" role="img" aria-label="Share of habit days kept, month by month">
+    ${grid}
     <path d="${d}" fill="none" style="stroke:var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
     ${dots}${labels}
-  </svg>`;
+  </svg>
+  <p class="chart-axis">Up: share of that month's habit days you kept, 0% to 100%. Along the bottom: month.</p>`;
 }
 
 function habitsGraph(habitList, y, m, key, total) {
@@ -2023,18 +2026,21 @@ function habitsGraph(habitList, y, m, key, total) {
     let ticks = 0;
     habitList.forEach((h) => { ticks += habitCount(h, k, days); });
     const possible = habitList.length * days;
-    months.push({ label: monthNames[dt.getMonth()], value: possible ? (ticks / possible) * 100 : 0 });
+    months.push({ label: monthNames[dt.getMonth()], full: `${monthNames[dt.getMonth()]} ${dt.getFullYear()}`, value: possible ? (ticks / possible) * 100 : 0 });
   }
   const totalTicks = rows.reduce((t, r) => t + r.value, 0);
   const possible = habitList.length * total;
   const overall = possible ? Math.round((totalTicks / possible) * 100) : 0;
   return `<div class="habit-graph">
     <section class="card">
-      <div class="card-head-row"><h3 class="card-title">Completion this month</h3><span class="card-count">${overall}% overall</span></div>
+      <div class="card-head-row"><h3 class="card-title">Completion this month</h3><span class="card-count">${overall}% of all habit days kept</span></div>
+      <p class="chart-sub">How many of ${MONTHS[m]} ${y}'s days you kept, one bar per habit.</p>
       ${moneyBars(rows)}
+      <p class="chart-note">Bar length: share of that habit's days you kept, from 0% to 100%. The figure at the end of each bar is that share.</p>
     </section>
     <section class="card money-wide">
-      <div class="card-head-row"><h3 class="card-title">The last six months</h3><span class="card-count">${Math.round(months.reduce((t, x) => t + x.value, 0) / months.length)}% average</span></div>
+      <div class="card-head-row"><h3 class="card-title">The last six months</h3><span class="card-count">${Math.round(months.reduce((t, x) => t + x.value, 0) / months.length)}% average across the six months</span></div>
+      <p class="chart-sub">Share of all habit days you kept, month by month, from ${months[0].full} to ${months[months.length - 1].full}.</p>
       ${habitsLine(months)}
     </section>
   </div>`;
@@ -2715,7 +2721,7 @@ function habitLineChart(habitList, y, m) {
   if (!habitList.length) return emptyChart('No habits yet. Add one on the Habits tab and the lines appear here.');
   const days = daysInMonth(y, m);
   const key = `${y}-${pad(m + 1)}`;
-  const W = 640, H = 240, L = 30, R = 40, T = 14, B = 26;
+  const W = 640, H = 248, L = 44, R = 46, T = 14, B = 44;
   const series = habitList.map((h, i) => {
     let kept = 0;
     const pts = [];
@@ -2725,28 +2731,30 @@ function habitLineChart(habitList, y, m) {
     }
     return { name: h.name, color: habitInk(h, i), pts, total: kept };
   }).sort((a, b) => a.total - b.total);
-  const top = Math.max(1, ...series.map((s) => s.total));
+  const top = Math.max(1, ...series.map((sr) => sr.total));
   const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
   const py = (v) => T + (1 - v / top) * (H - T - B);
   const gridVals = [0, Math.round(top / 2), top];
-  const grid = gridVals.map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="0.09" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}</text>`).join('');
-  const shapes = series.map((s) => {
-    const line = s.pts.map((p, i) => `${i ? 'L' : 'M'}${px(p.d).toFixed(1)},${py(p.v).toFixed(1)}`).join(' ');
-    const last = s.pts[s.pts.length - 1];
-    const dots = s.pts.map((p) => `<circle cx="${px(p.d).toFixed(1)}" cy="${py(p.v).toFixed(1)}" r="2" style="fill:${s.color}"><title>${esc(s.name)} · day ${p.d}: ${p.v} kept</title></circle>`).join('');
-    return `<path d="${line}" fill="none" style="stroke:${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+  const grid = gridVals.map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}</text>`).join('');
+  const shapes = series.map((sr) => {
+    const line = sr.pts.map((p, i) => `${i ? 'L' : 'M'}${px(p.d).toFixed(1)},${py(p.v).toFixed(1)}`).join(' ');
+    const last = sr.pts[sr.pts.length - 1];
+    const dots = sr.pts.map((p) => `<circle cx="${px(p.d).toFixed(1)}" cy="${py(p.v).toFixed(1)}" r="2" style="fill:${sr.color}"><title>${esc(sr.name)} · day ${p.d}: ${p.v} kept</title></circle>`).join('');
+    return `<path d="${line}" fill="none" style="stroke:${sr.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
       ${dots}
-      <text x="${(W - R + 6).toFixed(1)}" y="${(py(last.v) + 3.5).toFixed(1)}" class="end-label" style="fill:${s.color}">${last.v}</text>`;
+      <text x="${(W - R + 6).toFixed(1)}" y="${(py(last.v) + 3.5).toFixed(1)}" class="end-label" style="fill:${sr.color}">${last.v}</text>`;
   }).join('');
   const step = window.innerWidth < 720 ? 5 : 2;
   const xLabels = [];
   for (let d = 1; d <= days; d += 1) {
-    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${H - 6}" class="axis" text-anchor="middle">${d}</text>`);
+    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${d}</text>`);
   }
-  const legend = series.map((s) => `<span class="legend-item"><i style="background:${s.color}"></i>${esc(s.name)} <b>${s.total}</b></span>`).join('');
-  const readout = esc(JSON.stringify(series.map((s) => ({ n: s.name, vs: s.pts.map((p) => String(p.v)) }))));
-  return `<div class="habit-lines-wrap">
+  const legend = series.map((sr) => `<span class="legend-item"><i style="background:${sr.color}"></i>${esc(sr.name)} <b>${sr.total}</b></span>`).join('');
+  const readout = esc(JSON.stringify(series.map((sr) => ({ n: sr.name, vs: sr.pts.map((p) => String(p.v)) }))));
+  return `<p class="chart-sub">Days you kept each habit, counted up day by day through ${MONTHS[m]} ${y}.</p>
+  <div class="habit-lines-wrap">
     <svg viewBox="0 0 ${W} ${H}" class="habit-lines" data-readout="${readout}" data-days="${days}" data-pad="${L},${R}" role="img" aria-label="Days kept so far this month, one line per habit">${grid}${shapes}${xLabels.join('')}</svg>
+    <p class="chart-axis">Up: days kept so far this month. Along the bottom: day of the month.</p>
     <p class="chart-readout" hidden></p>
     <div class="legend">${legend}</div>
   </div>`;
@@ -2758,15 +2766,18 @@ function habitLineChart(habitList, y, m) {
 function progressLineChart(cfg) {
   const days = cfg.days;
   const series = cfg.series;
-  const W = 640, H = 240, L = 38, R = 40, T = 14, B = 26;
+  // Room at the top for the name of the up-the-side axis, and at the bottom for
+  // the day numbers plus the name of the along-the-bottom one.
+  const W = 640, H = 248, L = 44, R = 46, T = 14, B = 44;
   const values = [];
   series.forEach((sr) => sr.pts.forEach((v) => { if (v != null) values.push(v); }));
   const yTop = Math.max(1, cfg.yTop || Math.max(1, ...values));
   const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
   const py = (v) => T + (1 - v / yTop) * (H - T - B);
   const ticks = cfg.ticks || [0, Math.round(yTop / 2), yTop];
-  const tickLabel = cfg.tickLabel || ((v) => String(v));
-  const grid = ticks.map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="0.09" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${esc(String(tickLabel(v)))}</text>`).join('');
+  const unit = cfg.unit || '';
+  const tickLabel = cfg.tickLabel || ((v) => `${v}${unit}`);
+  const grid = ticks.map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${esc(String(tickLabel(v)))}</text>`).join('');
   const lines = series.map((sr) => {
     let d = '';
     let pen = false;
@@ -2775,24 +2786,29 @@ function progressLineChart(cfg) {
       d += `${pen ? 'L' : 'M'}${px(i + 1).toFixed(1)},${py(v).toFixed(1)} `;
       pen = true;
     });
-    const dots = sr.pts.map((v, i) => (v == null ? '' : `<circle cx="${px(i + 1).toFixed(1)}" cy="${py(v).toFixed(1)}" r="2" style="fill:${sr.color}"><title>${esc(sr.name)} · day ${i + 1}: ${esc(String(cfg.valueLabel ? cfg.valueLabel(v) : v))}</title></circle>`)).join('');
+    const dots = sr.pts.map((v, i) => (v == null ? '' : `<circle cx="${px(i + 1).toFixed(1)}" cy="${py(v).toFixed(1)}" r="2" style="fill:${sr.color}"><title>${esc(sr.name)} · day ${i + 1}: ${esc(String(cfg.valueLabel ? cfg.valueLabel(v) : `${v}${unit}`))}</title></circle>`)).join('');
     let lastIdx = -1;
     sr.pts.forEach((v, i) => { if (v != null) lastIdx = i; });
-    const end = lastIdx >= 0 ? `<text x="${(W - R + 6).toFixed(1)}" y="${(py(sr.pts[lastIdx]) + 3.5).toFixed(1)}" class="end-label" style="fill:${sr.color}">${esc(String(cfg.valueLabel ? cfg.valueLabel(sr.pts[lastIdx]) : sr.pts[lastIdx]))}</text>` : '';
+    const end = lastIdx >= 0 ? `<text x="${(W - R + 6).toFixed(1)}" y="${(py(sr.pts[lastIdx]) + 3.5).toFixed(1)}" class="end-label" style="fill:${sr.color}">${esc(String(cfg.valueLabel ? cfg.valueLabel(sr.pts[lastIdx]) : `${sr.pts[lastIdx]}${unit}`))}</text>` : '';
     return `<path d="${d}" fill="none" style="stroke:${sr.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />${dots}${end}`;
   }).join('');
   const step = window.innerWidth < 720 ? 5 : 2;
   const xLabels = [];
   for (let d = 1; d <= days; d += 1) {
-    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${H - 6}" class="axis" text-anchor="middle">${d}</text>`);
+    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${d}</text>`);
   }
+  // The axis names sit in the page text under the chart, not inside it: a chart
+  // squeezed into half a card would shrink that lettering to a smudge.
+  const axes = cfg.axes ? `<p class="chart-axis">${esc(cfg.axes)}</p>` : '';
   const legend = cfg.legend === false ? '' : `<div class="legend">${series.map((sr) => `<span class="legend-item"><i style="background:${sr.color}"></i>${esc(sr.name)}${sr.total != null ? ` <b>${esc(String(sr.total))}</b>` : ''}</span>`).join('')}</div>`;
   const readout = esc(JSON.stringify(series.map((sr) => ({
     n: sr.name,
-    vs: sr.pts.map((v) => (v == null ? null : String(cfg.valueLabel ? cfg.valueLabel(v) : v))),
+    vs: sr.pts.map((v) => (v == null ? null : String(cfg.valueLabel ? cfg.valueLabel(v) : `${v}${unit}`))),
   }))));
-  return `<div class="habit-lines-wrap">
+  return `<p class="chart-sub">${esc(cfg.sub || '')}</p>
+  <div class="habit-lines-wrap">
     <svg viewBox="0 0 ${W} ${H}" class="habit-lines" data-readout="${readout}" data-days="${days}" data-pad="${L},${R}" role="img" aria-label="${esc(cfg.label || 'Progress chart')}">${grid}${lines}${xLabels.join('')}</svg>
+    ${axes}
     <p class="chart-readout" hidden></p>
     ${legend}
   </div>`;
@@ -2893,7 +2909,7 @@ function progressMonthSeries(y, m) {
 // a day where nothing was done: that one is a dot on the line.
 function progressScatter(cfg) {
   const days = cfg.days;
-  const W = 640, H = 240, L = 40, R = 52, T = 16, B = 26;
+  const W = 640, H = 248, L = 44, R = 56, T = 14, B = 44;
   const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
   const py = (v) => T + (1 - v / 100) * (H - T - B);
   const grid = [0, 25, 50, 75, 100].map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}%</text>`).join('');
@@ -2909,10 +2925,12 @@ function progressScatter(cfg) {
   const step = window.innerWidth < 720 ? 5 : 2;
   const xLabels = [];
   for (let d = 1; d <= days; d += 1) {
-    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${H - 6}" class="axis" text-anchor="middle">${d}</text>`);
+    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${d}</text>`);
   }
-  return `<div class="habit-lines-wrap">
+  return `<p class="chart-sub">${esc(cfg.sub || '')}</p>
+  <div class="habit-lines-wrap">
     <svg viewBox="0 0 ${W} ${H}" class="progress-scatter" role="img" aria-label="${esc(cfg.label || 'How much of each day got done')}">${grid}${avgLine}${marks}${xLabels.join('')}</svg>
+    <p class="chart-axis">Up: share of that day's things you ticked, 0% to 100%. Along the bottom: day of the month.</p>
     <div class="legend">
       <span class="legend-item"><i style="background:var(--accent)"></i>things done that day</span>
       <span class="legend-item"><i class="ring"></i>nothing planned</span>
@@ -2935,6 +2953,8 @@ function renderProgress() {
       tickLabel: (v) => MOOD_WORD[v],
       valueLabel: (v) => MOOD_WORD[v],
       legend: false,
+      sub: `How each day felt, from Low to Great, across ${MONTHS[monthIndex]} ${year}. One dot per day you picked a mood.`,
+      axes: 'Up: the mood you picked, Low to Great. Along the bottom: day of the month.',
       label: 'Mood through the month',
     })
     : emptyChart('No mood recorded yet. Pick a mood on a day page and this fills in.');
@@ -2956,6 +2976,8 @@ function renderProgress() {
     ? progressLineChart({
       days: monthDays.length,
       series: [{ name: 'Days written', color: 'var(--sage)', pts: journalPts, total: writtenDays }],
+      sub: `Days with a journal entry, counted up day by day through ${MONTHS[monthIndex]} ${year}.`,
+      axes: 'Up: days written so far this month. Along the bottom: day of the month.',
       label: 'Days written through the month',
     })
     : emptyChart('No entries yet. Write on a day page and this fills in.');
@@ -2969,6 +2991,8 @@ function renderProgress() {
     ? progressLineChart({
       days: monthDays.length,
       series: [{ name: 'Things done', color: 'var(--accent)', pts: tasksPts, total: tRun }],
+      sub: `Things you ticked off, counted up day by day through ${MONTHS[monthIndex]} ${year}.`,
+      axes: 'Up: things ticked off so far this month. Along the bottom: day of the month.',
       label: 'Things finished through the month',
     })
     : emptyChart('Nothing ticked off yet. The three-things checklist on a day page feeds this.');
@@ -2979,6 +3003,7 @@ function renderProgress() {
       days: series.days,
       pts: series.pts,
       avg: series.avg,
+      sub: `Share of each day's things you ticked, one dot per day, across ${MONTHS[monthIndex]} ${year}. A hollow ring is a day with nothing planned.`,
       label: `How much of each day got done in ${MONTHS[monthIndex]} ${year}`,
     })}
       <p class="chart-readout">Average ${series.avg}% · best ${series.best}% · lowest ${series.low}% · ${series.planned} day${series.planned === 1 ? '' : 's'} with something planned · ${series.nothing} with nothing planned${series.derived ? ` · ${series.derived} filled in from what was already written` : ''}</p>`
@@ -2993,11 +3018,11 @@ function renderProgress() {
       ${periodNav('month', 'Previous month', 'Next month')}
     </div>
     <div class="progress-grid">
-      <div class="progress-wide">${sectionCard('How each day went', scatterBody, series.count ? `${series.count} day${series.count === 1 ? '' : 's'} charted` : '')}</div>
-      ${sectionCard('Mood', moodBody, monthRecorded ? `${monthRecorded} day${monthRecorded === 1 ? '' : 's'} recorded` : '')}
-      ${sectionCard('Journal', journalBody, writtenDays ? `${writtenDays} day${writtenDays === 1 ? '' : 's'} written` : '')}
-      ${sectionCard('Tasks finished', tasksBody, tRun ? `${tRun} done` : '')}
-      <div class="progress-wide">${sectionCard('Habits through the month', habitBody, habitList.length ? `${habitList.length} tracked` : '')}</div>
+      <div class="progress-wide">${sectionCard('How each day went', scatterBody, series.count ? `${series.count} day${series.count === 1 ? '' : 's'} with something planned` : '')}</div>
+      ${sectionCard('Mood', moodBody, monthRecorded ? `${monthRecorded} of ${monthDays.length} days ${monthRecorded === 1 ? 'has' : 'have'} a mood` : '')}
+      ${sectionCard('Journal', journalBody, writtenDays ? `${writtenDays} of ${monthDays.length} days written` : '')}
+      ${sectionCard('Tasks finished', tasksBody, tRun ? `${tRun} thing${tRun === 1 ? '' : 's'} ticked off` : '')}
+      <div class="progress-wide">${sectionCard('Habits through the month', habitBody, habitList.length ? `${habitList.length} habit${habitList.length === 1 ? '' : 's'} tracked` : '')}</div>
     </div>`;
 }
 
