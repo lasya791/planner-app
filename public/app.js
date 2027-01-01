@@ -950,6 +950,17 @@ window.addEventListener('resize', () => {
 
 // Keep the tab row pinned to its start whenever every tab already fits, so a
 // click never leaves the first label clipped by a pixel or two.
+/* The cover year: the postmark in the corner and the year on the login and
+   lock screens follow whatever year the planner is showing, so none of the
+   decoration carries a year of its own. */
+function setCoverYear(year) {
+  const y = String(year);
+  if (document.body.dataset.year !== y) document.body.dataset.year = y;
+  document.querySelectorAll('.auth-mark').forEach((el) => {
+    if (el.textContent !== y) el.textContent = y;
+  });
+}
+
 function settleTabs() {
   requestAnimationFrame(() => {
     const bar = els.tabs;
@@ -998,6 +1009,7 @@ function route() {
   else els.tabs.scrollLeft = 0;
   settleTabs();
   els.brandYear.textContent = state.cursor.getFullYear();
+  setCoverYear(state.cursor.getFullYear());
 
   if (view === 'year') renderYear();
   else if (view === 'month') renderMonth();
@@ -3092,6 +3104,9 @@ function bindCrypto() {
 
 async function boot() {
   initTheme();
+  // Before anyone is signed in there is no cursor yet, so the cover shows the
+  // year we are actually in.
+  setCoverYear(new Date().getFullYear());
   watchForUpdates();
   bindAuth();
   bindCrypto();
