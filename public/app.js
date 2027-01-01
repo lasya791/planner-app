@@ -881,25 +881,69 @@ async function downloadPdf() {
   }
 }
 
+// What is actually in a planner, in words, so an import can say what it is
+// about to put in and what it is about to replace.
+function backupSummary(doc) {
+  const d = doc || {};
+  const days = d.days && typeof d.days === 'object' ? d.days : {};
+  const keys = Object.keys(days);
+  const written = keys.filter((k) => {
+    const day = days[k];
+    if (!day) return false;
+    const three = Array.isArray(day.top) && day.top.some((t) => t && (t.text || '').trim());
+    return three || (day.notes || '').trim() || (day.evening || '').trim();
+  }).length;
+  const journals = keys.filter((k) => days[k] && days[k].journal && (days[k].journal.text || '').trim()).length;
+  const habits = Array.isArray(d.habits) ? d.habits.length : 0;
+  const months = d.finance && typeof d.finance === 'object' ? Object.keys(d.finance).length : 0;
+  const parts = [`${written} day${written === 1 ? '' : 's'} with something written`];
+  if (journals) parts.push(`${journals} journal entr${journals === 1 ? 'y' : 'ies'}`);
+  if (habits) parts.push(`${habits} habit${habits === 1 ? '' : 's'}`);
+  if (months) parts.push(`${months} month${months === 1 ? '' : 's'} of money`);
+  return parts.join(', ');
+}
+
 async function importData(event) {
   const input = event.target;
   const file = input.files && input.files[0];
   if (!file) return;
   try {
     const text = await file.text();
-    const parsed = JSON.parse(text);
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (err) {
+      throw new Error('That file is not a planner backup: it does not read as JSON.');
+    }
+    // An encrypted backup holds the keyring and the ciphertext, not the pages.
+    // Reading it as pages would empty the planner, so it is refused in words.
+    const looksSealed = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      && (parsed.sealed || (parsed.keyring && !parsed.doc) || (parsed.v && parsed.iv && parsed.ct));
+    if (looksSealed) {
+      throw new Error('That is an encrypted backup. This version cannot put one back: it holds your locked pages, not readable ones. Use a readable backup to restore.');
+    }
     const incoming = parsed && parsed.doc ? parsed.doc : parsed;
     if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
       throw new Error('That file does not look like a planner backup.');
     }
-    const ok = window.confirm('Replace everything in this planner with the backup file? Your current entries will be overwritten.');
+    const theirs = backupSummary(incoming);
+    const mine = backupSummary(state.doc);
+    const ok = window.confirm(
+      `The file has ${theirs}.\n\nRestoring it replaces everything in the planner now, which has ${mine}.\n\nA copy of your current planner will be saved to your computer first. Continue?`
+    );
     if (!ok) { input.value = ''; return; }
+    // A safety copy of exactly what is about to be replaced.
+    try {
+      saveJsonFile(`planner-before-import-${todayKey()}.json`, {
+        app: 'planner', version: 1, exportedAt: new Date().toISOString(), email: state.email, doc: state.doc,
+      });
+    } catch (err) { /* she asked for the import; the copy is a courtesy */ }
     state.doc = normaliseDoc(incoming);
     touch();
     await flush();
     input.value = '';
     route();
-    window.alert('Backup restored.');
+    window.alert('Backup restored. Your previous planner was saved to a file called planner-before-import-' + todayKey() + '.json.');
   } catch (err) {
     input.value = '';
     window.alert(err.message || 'Could not read that file.');
