@@ -860,12 +860,14 @@ function printDayBlock(key) {
   const bits = [];
   const top = (day.top || []).filter((t) => t && (t.text || '').trim());
   if (top.length) bits.push(`<h3>Three things</h3><ul>${top.map((t) => `<li>${t.done ? '&#9745;' : '&#9744;'} ${esc(t.text)}</li>`).join('')}</ul>`);
+  if ((day.plan || '').trim()) bits.push(`<h3>Plan</h3><p>${esc(day.plan)}</p>`);
   const kept = habits().filter((h) => h.checks && h.checks[key]);
   if (kept.length) bits.push(`<h3>Habits kept</h3><ul>${kept.map((h) => `<li>${esc(h.name)}</li>`).join('')}</ul>`);
   if (day.mood) bits.push(`<h3>Mood</h3><p>${esc(day.mood)}</p>`);
   if (day.journal && (day.journal.text || '').trim()) bits.push(`<h3>Journal</h3><p>${esc(day.journal.text)}</p>`);
+  if ((day.gratitude || '').trim()) bits.push(`<h3>One good thing</h3><p>${esc(day.gratitude)}</p>`);
+  if ((day.evening || '').trim()) bits.push(`<h3>Evening, one line</h3><p>${esc(day.evening)}</p>`);
   if ((day.notes || '').trim()) bits.push(`<h3>Notes</h3><p>${esc(day.notes)}</p>`);
-  if ((day.evening || '').trim()) bits.push(`<h3>Evening</h3><p>${esc(day.evening)}</p>`);
   return `<article class="p-day">
     <h2>${d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
     ${bits.join('') || '<p class="p-empty">Nothing written on this day.</p>'}
@@ -876,6 +878,9 @@ function printHTML() {
   const d = state.cursor;
   const start = startOfWeek(d);
   const weekDays = Array.from({ length: 7 }, (_, i) => { const x = new Date(start); x.setDate(start.getDate() + i); return dkey(x); });
+  // A week print full of "nothing written" is noise; only the days that hold
+  // something print. The Day section still prints its day even when empty.
+  const weekFilled = weekDays.filter((k) => dayHasContent(k));
   const mKey = mkey(d);
   const monthName = `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
   const monthDays = Object.keys(state.doc.days || {})
@@ -890,13 +895,13 @@ function printHTML() {
     </header>
     <section class="p-sec"><h2 class="p-sec-title">Day</h2>${printDayBlock(dkey(d))}</section>
     <section class="p-sec"><h2 class="p-sec-title">Week</h2>
-      ${weekDays.map((k) => printDayBlock(k)).join('')}
+      ${weekFilled.length ? weekFilled.map((k) => printDayBlock(k)).join('') : '<p class="p-empty">Nothing written this week.</p>'}
     </section>
     <section class="p-sec"><h2 class="p-sec-title">Month &middot; ${monthName}</h2>
       ${monthDays.length ? monthDays.map((k) => printDayBlock(k)).join('') : '<p class="p-empty">Nothing written this month.</p>'}
     </section>
     <section class="p-sec"><h2 class="p-sec-title">Journal</h2>
-      ${entries.length ? entries.map((e) => `<article class="p-day"><h2>${esc(e.k)}</h2><p>${esc(e.text)}</p>${e.evening ? `<p>${esc(e.evening)}</p>` : ''}</article>`).join('') : '<p class="p-empty">No journal entries yet.</p>'}
+      ${entries.length ? entries.map((e) => `<article class="p-day"><h2>${esc(fromKey(e.k).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</h2><p>${esc(e.text)}</p>${e.evening ? `<p>${esc(e.evening)}</p>` : ''}</article>`).join('') : '<p class="p-empty">No journal entries yet.</p>'}
     </section>
     <section class="p-sec"><h2 class="p-sec-title">Notes</h2>
       ${notes.trim() ? `<p>${esc(notes)}</p>` : '<p class="p-empty">Nothing on the notes page.</p>'}
