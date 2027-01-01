@@ -175,6 +175,7 @@ function normaliseDoc(doc) {
   if (!d.weeks || typeof d.weeks !== 'object') d.weeks = {};
   if (typeof d.notes !== 'string') d.notes = '';
   if (!d.finance || typeof d.finance !== 'object') d.finance = {};
+  repairFinance(d);
   d.habits.forEach((h) => {
     if (!h.id) h.id = newId();
     if (!h.checks || typeof h.checks !== 'object') h.checks = {};
@@ -1544,19 +1545,65 @@ function emptyChart(message) {
 
 const MONEY_CATEGORIES = ['Bills', 'Food', 'Travel', 'Study', 'Fun', 'Other'];
 
+// A money row is an object, never a list of cells. Rows added by the "+ Add"
+// button used to be pushed as cell arrays, and an array silently drops any
+// named property when it is turned into JSON, so the name and the amount she
+// typed were lost on every save. This builds the real row shape.
+function blankMoneyRow(kind) {
+  return kind === 'expenses'
+    ? { label: '', category: 'Food', other: '', amount: '' }
+    : { label: '', amount: '' };
+}
+
+function blankMoneyRowCheck(kind, row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return blankMoneyRow(kind);
+  if (typeof row.label !== 'string') row.label = '';
+  if (row.amount == null) row.amount = '';
+  if (kind === 'expenses') {
+    if (typeof row.category !== 'string' || !row.category) row.category = 'Food';
+    if (typeof row.other !== 'string') row.other = '';
+  }
+  return row;
+}
+
+// Older saves can hold the broken cell-array rows. Turn them back into real
+// rows and drop the empty tail they left behind, keeping one row to type in.
+function repairFinance(d) {
+  const f = d && d.finance;
+  if (!f || typeof f !== 'object') return;
+  Object.keys(f).forEach((key) => {
+    const m = f[key];
+    if (!m || typeof m !== 'object') { delete f[key]; return; }
+    if (typeof m.notes !== 'string') m.notes = '';
+    ['income', 'bills', 'expenses'].forEach((kind) => {
+      const list = m[kind];
+      if (!Array.isArray(list)) { m[kind] = [blankMoneyRow(kind)]; return; }
+      const rows = list.map((row) => blankMoneyRowCheck(kind, row));
+      while (rows.length > 1) {
+        const last = rows[rows.length - 1];
+        const empty = !String(last.label || '').trim() && !String(last.amount == null ? '' : last.amount).trim() && !String(last.other || '').trim();
+        if (!empty) break;
+        rows.pop();
+      }
+      m[kind] = rows.length ? rows : [blankMoneyRow(kind)];
+    });
+  });
+}
+
 function moneyMonth(key) {
   const f = state.doc.finance;
   if (!f[key] || typeof f[key] !== 'object') {
     f[key] = {
-      income: [{ label: '', amount: '' }],
-      bills: [{ label: '', amount: '' }],
-      expenses: [{ label: '', category: 'Food', amount: '' }],
+      income: [blankMoneyRow('income')],
+      bills: [blankMoneyRow('bills')],
+      expenses: [blankMoneyRow('expenses')],
       notes: '',
     };
   }
   const m = f[key];
   ['income', 'bills', 'expenses'].forEach((list) => {
-    if (!Array.isArray(m[list]) || !m[list].length) m[list] = [{ label: '', amount: '' }];
+    if (!Array.isArray(m[list]) || !m[list].length) m[list] = [blankMoneyRow(list)];
+    else m[list] = m[list].map((row) => blankMoneyRowCheck(list, row));
   });
   if (typeof m.notes !== 'string') m.notes = '';
   return m;
@@ -2413,14 +2460,19 @@ function onClick(e) {
   if (addRow) {
     const rows = getPath(state.doc, addRow);
     if (Array.isArray(rows)) {
-      let width = rows[0] ? rows[0].length : 0;
-      if (!width) {
-        const block = getPath(state.doc, addRow.replace(/\.fields\.[^.]+$/, ''));
-        const tpl = block && TEMPLATES.find((t) => t.id === block.t);
-        const field = tpl && tpl.fields.find((f) => addRow.endsWith(`.${f.key}`));
-        width = field && field.columns ? field.columns.length : 4;
+      const moneyList = /^finance\.[^.]+\.(income|bills|expenses)$/.exec(addRow);
+      if (moneyList) {
+        rows.push(blankMoneyRow(moneyList[1]));
+      } else {
+        let width = Array.isArray(rows[0]) ? rows[0].length : 0;
+        if (!width) {
+          const block = getPath(state.doc, addRow.replace(/\.fields\.[^.]+$/, ''));
+          const tpl = block && TEMPLATES.find((t) => t.id === block.t);
+          const field = tpl && tpl.fields.find((f) => addRow.endsWith(`.${f.key}`));
+          width = field && field.columns ? field.columns.length : 4;
+        }
+        rows.push(Array.from({ length: width }, () => ''));
       }
-      rows.push(Array.from({ length: width }, () => ''));
       touch();
       route();
     }
