@@ -3072,3 +3072,20 @@ select,
   .card-title,
   [data-theme="dark"] .card-title { margin-top: -24px; }
 }
+
+/* ---- titles live inside the card, the way the Templates tab has them ----
+   No overhang, no negative margin, no overlap: every section tag sits fully
+   inside its card with even padding from the edges. */
+.card { padding-top: 22px; }
+.card-head-row,
+.block-head { margin-top: 0; margin-bottom: 14px; align-items: baseline; }
+.card-title,
+[data-theme="dark"] .card-title { margin-top: 0; }
+
+@media (max-width: 720px) {
+  .card { padding-top: 18px; }
+  .card-head-row,
+  .block-head { margin-top: 0; margin-bottom: 10px; }
+  .card-title,
+  [data-theme="dark"] .card-title { margin-top: 0; }
+}
