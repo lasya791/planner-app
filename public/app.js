@@ -1376,6 +1376,15 @@ function openHabitPalette(habitId, anchor) {
     const on = String(h.color || '').toLowerCase() === c.toLowerCase();
     return `<button type="button" class="sw${on ? ' on' : ''}" data-set-habit-color="${esc(habitId)}" data-color="${c}" aria-label="${c}" aria-pressed="${on ? 'true' : 'false'}" style="--dot:${c}"></button>`;
   }).join('');
+  // The palette lives outside the page body, so it carries its own click
+  // handling rather than relying on the view's delegated listener.
+  pop.addEventListener('click', (ev) => {
+    const sw = ev.target.closest ? ev.target.closest('.sw') : null;
+    if (!sw) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    setHabitColor(sw.getAttribute('data-set-habit-color'), sw.getAttribute('data-color'));
+  });
   document.body.appendChild(pop);
   const r = anchor.getBoundingClientRect();
   const w = pop.offsetWidth || 180;
