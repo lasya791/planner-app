@@ -341,6 +341,9 @@ const TEMPLATES = [
     id: 'habits',
     name: 'Habit tracker',
     where: 'week',
+    // Retired from the catalogue: the Habits tab already does this. It stays in
+    // the list so a page she already made from it still renders.
+    retired: true,
     blurb: 'A week of ticks for the habits you are building, and an honest look at what got in the way.',
     fields: [
       { key: 'rows', label: '', type: 'rows', columns: [
@@ -462,7 +465,7 @@ function blocksSection(where, key) {
 }
 
 function renderTemplates() {
-  const cards = TEMPLATES.map((t) => {
+  const cards = TEMPLATES.filter((t) => !t.retired).map((t) => {
     const targetKey = t.where === 'day' ? todayKey()
       : t.where === 'week' ? dkey(startOfWeek(new Date())) : mkey(new Date());
     const whereLabel = t.where === 'day' ? 'today' : t.where === 'week' ? 'this week' : 'this month';
@@ -1577,15 +1580,78 @@ function money(amount) {
   return `${sign}${str}`;
 }
 
+/* A plain four-function calculator: what a phone calculator does, nothing more. */
+const calcState = { display: '0', acc: null, op: null, fresh: true };
+
+function calcDisplay() { return calcState.display; }
+
+function calcNumber() {
+  const n = Number(calcState.display);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function calcApply(a, b, op) {
+  if (op === '+') return a + b;
+  if (op === '-') return a - b;
+  if (op === '*') return a * b;
+  if (op === '/') return b === 0 ? NaN : a / b;
+  return b;
+}
+
+function calcRound(v) {
+  return String(Math.round(v * 1e10) / 1e10);
+}
+
+function calcPress(key) {
+  const c = calcState;
+  if (key === 'clear') {
+    c.display = '0'; c.acc = null; c.op = null; c.fresh = true;
+  } else if (key === 'back') {
+    if (c.fresh) c.display = '0';
+    else {
+      c.display = c.display.length > 1 ? c.display.slice(0, -1) : '0';
+      if (c.display === '-' || c.display === '') c.display = '0';
+    }
+  } else if (key === '=') {
+    if (c.op != null && c.acc != null) {
+      const v = calcApply(c.acc, calcNumber(), c.op);
+      c.display = Number.isFinite(v) ? calcRound(v) : 'Error';
+      c.acc = null; c.op = null; c.fresh = true;
+    }
+  } else if ('+-*/'.indexOf(key) !== -1) {
+    if (c.op != null && c.acc != null && !c.fresh) {
+      const v = calcApply(c.acc, calcNumber(), c.op);
+      c.display = Number.isFinite(v) ? calcRound(v) : 'Error';
+      c.acc = Number.isFinite(v) ? Number(calcRound(v)) : null;
+    } else {
+      c.acc = calcNumber();
+    }
+    c.op = key; c.fresh = true;
+  } else if (key === '.') {
+    if (c.fresh) { c.display = '0.'; c.fresh = false; }
+    else if (c.display.indexOf('.') === -1) c.display += '.';
+  } else {
+    if (c.fresh) { c.display = key; c.fresh = false; }
+    else if (c.display === '0') c.display = key;
+    else if (c.display.replace(/[-.]/g, '').length < 12) c.display += key;
+  }
+  const screen = document.getElementById('calc-screen');
+  if (screen) screen.textContent = c.display;
+}
+
 function moneyRows(list, key, kind, monthKey) {
   return list.map((row, i) => {
     const base = `finance.${monthKey}.${kind}.${i}`;
     const cat = kind === 'expenses'
       ? `<select class="money-cat" data-bind="${base}.category">${MONEY_CATEGORIES.map((c) => `<option value="${c}"${(row.category || 'Other') === c ? ' selected' : ''}>${c}</option>`).join('')}</select>`
       : '';
+    // Picking Other asks what it was, and that name is what the category chart shows.
+    const other = kind === 'expenses' && (row.category || 'Other') === 'Other'
+      ? `<input type="text" class="money-other" data-bind="${base}.other" value="${esc(row.other || '')}" placeholder="What was it?" aria-label="What the other expense was">`
+      : '';
     return `<div class="money-row">
       <textarea class="grow money-label" rows="1" data-bind="${base}.label" placeholder="${kind === 'income' ? 'Where it came from' : kind === 'bills' ? 'Which bill' : 'What you spent on'}">${esc(row.label || '')}</textarea>
-      ${cat}
+      ${cat || other ? `<div class="money-cat-cell">${cat}${other}</div>` : ''}
       <input type="text" class="money-amount" inputmode="decimal" data-bind="${base}.amount" value="${esc(row.amount == null ? '' : String(row.amount))}" placeholder="0">
       <button class="del" data-del-row="${base}" title="Remove" aria-label="Remove">×</button>
     </div>`;
@@ -1675,14 +1741,48 @@ function renderMoney() {
     <div class="money-toggle" role="tablist">
       <button class="${mode === 'list' ? 'on' : ''}" data-money-mode="list" type="button">List</button>
       <button class="${mode === 'graph' ? 'on' : ''}" data-money-mode="graph" type="button">Graph</button>
+      <button class="${mode === 'calc' ? 'on' : ''}" data-money-mode="calc" type="button">Calc</button>
     </div>`;
 
+  if (mode === 'calc') {
+    els.view.innerHTML = `${head}
+      <section class="card calc-card">
+        <div class="calc-screen" id="calc-screen">${esc(calcDisplay())}</div>
+        <div class="calc-keys">
+          <button type="button" class="calc-key fn" data-calc="clear">C</button>
+          <button type="button" class="calc-key fn" data-calc="back">⌫</button>
+          <button type="button" class="calc-key op" data-calc="/">÷</button>
+          <button type="button" class="calc-key op" data-calc="*">×</button>
+          <button type="button" class="calc-key" data-calc="7">7</button>
+          <button type="button" class="calc-key" data-calc="8">8</button>
+          <button type="button" class="calc-key" data-calc="9">9</button>
+          <button type="button" class="calc-key op" data-calc="-">−</button>
+          <button type="button" class="calc-key" data-calc="4">4</button>
+          <button type="button" class="calc-key" data-calc="5">5</button>
+          <button type="button" class="calc-key" data-calc="6">6</button>
+          <button type="button" class="calc-key op" data-calc="+">+</button>
+          <button type="button" class="calc-key" data-calc="1">1</button>
+          <button type="button" class="calc-key" data-calc="2">2</button>
+          <button type="button" class="calc-key" data-calc="3">3</button>
+          <button type="button" class="calc-key eq" data-calc="=">=</button>
+          <button type="button" class="calc-key zero" data-calc="0">0</button>
+          <button type="button" class="calc-key" data-calc=".">.</button>
+        </div>
+      </section>`;
+    return;
+  }
+
   if (mode === 'graph') {
-    const byCat = MONEY_CATEGORIES.map((c) => ({
-      label: c,
-      value: m.expenses.filter((r) => (r.category || 'Other') === c).reduce((s, r) => s + moneyNumber(r.amount), 0),
-      color: c === 'Bills' ? 'var(--accent)' : c === 'Food' ? 'var(--dot-coral)' : c === 'Travel' ? 'var(--olive)' : c === 'Study' ? 'var(--sage)' : c === 'Fun' ? 'var(--dot-lilac)' : 'var(--muted)',
-    })).filter((c) => c.value > 0);
+    const catColor = (c) => (c === 'Bills' ? 'var(--accent)' : c === 'Food' ? 'var(--dot-coral)' : c === 'Travel' ? 'var(--olive)' : c === 'Study' ? 'var(--sage)' : c === 'Fun' ? 'var(--dot-lilac)' : 'var(--muted)');
+    const catTotals = new Map();
+    m.expenses.forEach((r) => {
+      const amount = moneyNumber(r.amount);
+      if (!amount) return;
+      const cat = r.category || 'Other';
+      const label = cat === 'Other' && r.other && r.other.trim() ? r.other.trim() : cat;
+      catTotals.set(label, (catTotals.get(label) || 0) + amount);
+    });
+    const byCat = [...catTotals.entries()].map(([label, value]) => ({ label, value, color: catColor(label) }));
 
     const months = [];
     for (let i = 5; i >= 0; i -= 1) {
@@ -2009,7 +2109,7 @@ function openPickerSheet(where, key) {
   pickerEls.title.textContent = where === 'day' ? 'Add to this day'
     : where === 'week' ? 'Add to this week' : 'Add to this month';
   const list = TEMPLATES.filter((t) => t.where === where);
-  pickerEls.body.innerHTML = list.map((t) => `<button class="tpl-option" data-template="${t.id}">
+  pickerEls.body.innerHTML = list.filter((t) => !t.retired).map((t) => `<button class="tpl-option" data-template="${t.id}">
       <strong>${esc(t.name)}</strong>
       <span>${esc(t.blurb)}</span>
     </button>`).join('');
@@ -2108,7 +2208,7 @@ function addToList(path, value) {
 }
 
 function onClick(e) {
-  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode],[data-habits-mode]');
+  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode],[data-habits-mode],[data-calc]');
   if (!target) return;
 
   if (target.hasAttribute('data-habit') && target.getAttribute('data-date')) {
@@ -2209,6 +2309,12 @@ function onClick(e) {
   if (habitsMode) {
     state.habitsMode = habitsMode;
     renderHabits();
+    return;
+  }
+
+  const calcKey = target.getAttribute('data-calc');
+  if (calcKey !== null && calcKey !== undefined) {
+    calcPress(calcKey);
     return;
   }
 
