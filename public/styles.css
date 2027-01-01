@@ -3131,6 +3131,50 @@ select,
   border-color: rgba(246, 232, 212, 0.6);
   background: rgba(246, 232, 212, 0.08);
 }
+
+/* --- the card header holds still ----------------------------------------
+   Her words: only the rows scroll, the header never moves or clips. The tag
+   and its count are pinned to the top of the card, painted in the card's own
+   paper so rows slide underneath them. */
+.card-head-row,
+.block-head {
+  position: sticky;
+  top: 48px;
+  z-index: 5;
+  margin-top: 0;
+  padding: 8px 0 6px;
+  background-color: var(--card);
+  background-image: var(--paper-crinkle);
+  background-size: 176px 176px;
+}
+.card { padding-top: 14px; }
+.card-title,
+[data-theme="dark"] .card-title { margin-top: 0; }
+@media (max-width: 720px) {
+  .card-head-row,
+  .block-head { top: 104px; }
+}
+
+/* --- writing sits on the paper, not in a box ----------------------------
+   The lined areas are the card itself: no fill, no radius, no border, no
+   focus panel. The cue while writing is the rules going a shade stronger. */
+.lined,
+textarea.lined,
+.week-col textarea {
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.lined:focus,
+textarea.lined:focus,
+.week-col textarea:focus {
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: 0;
+  --line-soft: var(--line);
+}
+.week-col:focus-within .d { color: var(--accent); }
 /* ---- the suede ---------------------------------------------------------
    Chocolate leather, the colour she approved, with her cover's grain on it
    and nothing else: no fade, no vignette, no wash. The grain is a tile built
