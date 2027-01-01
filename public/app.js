@@ -982,6 +982,7 @@ function route() {
   // used to throw on an empty document and leave the page blank, so wait for
   // the document and let enterApp() draw it.
   if (!state.doc) return;
+  closeHabitPalette();
   const raw = decodeURIComponent(String(location.hash || '').replace(/^#\/?/, ''));
   const parts = raw.split('/').filter(Boolean);
   const view = VIEWS.includes(parts[0]) ? parts[0] : 'day';
@@ -1206,7 +1207,7 @@ function renderDay() {
     </div>`).join('');
 
   const habitRows = habitList.length
-    ? habitList.map((h, hi) => `<label class="habit-row" data-habit="${h.id}" data-date="${k}" style="--dot:${h.color || habitColor(hi)}">
+    ? habitList.map((h, hi) => `<label class="habit-row" data-habit="${h.id}" data-date="${k}" style="--dot:${habitInk(h, hi)}">
         <input type="checkbox" data-habit="${h.id}" data-date="${k}" ${h.checks && h.checks[k] ? 'checked' : ''}>
         <i class="hdot" aria-hidden="true"></i>
         <span>${esc(h.name)}</span>
@@ -1301,27 +1302,101 @@ function renderJournal() {
 
 // Ten muted inks, each clearly its own colour, so no two habits read as one
 // and the set never repeats itself on a page of seven.
-const HABIT_DOTS = ['var(--dot-1)', 'var(--dot-2)', 'var(--dot-3)', 'var(--dot-4)', 'var(--dot-5)', 'var(--dot-6)', 'var(--dot-7)', 'var(--dot-8)', 'var(--dot-9)', 'var(--dot-10)'];
-function habitColor(i) { return HABIT_DOTS[i % HABIT_DOTS.length]; }
+// One set of inks, chosen so no two of them sit next to each other in hue or
+// in depth: every one is a different family, and the families that share a
+// neighbourhood are far apart in lightness. Measured as they appear in the
+// grid, the closest two are still a clear step apart, and she can change any
+// habit's ink from its own palette.
+const HABIT_COLORS = [
+  '#926045', // sienna
+  '#4ea2a6', // sea teal
+  '#464672', // indigo
+  '#3a5f3a', // moss
+  '#a66e8a', // dusty rose
+  '#5f8ab4', // faded blue
+  '#98925d', // old gold
+  '#316068', // deep teal
+  '#759f81', // sage
+  '#6c4b52', // wine
+  '#7f759f', // faded violet
+  '#685d31', // dark ochre
+  '#9f8875', // warm stone
+  '#72466d', // plum
+];
+const HEX_COLOUR = /^#[0-9a-fA-F]{6}$/;
+
+function habitColor(i) { return HABIT_COLORS[i % HABIT_COLORS.length]; }
 
 // Each habit keeps the colour it was given, so adding or removing one never
-// repaints the others, and two habits on screen never share a hue.
+// repaints the others, and two habits on screen never share an ink.
 function nextHabitColor() {
   const used = new Set(habits().map((h) => h.color).filter(Boolean));
-  const free = HABIT_DOTS.find((c) => !used.has(c));
-  return free || HABIT_DOTS[habits().length % HABIT_DOTS.length];
+  const free = HABIT_COLORS.find((c) => !used.has(c));
+  return free || HABIT_COLORS[habits().length % HABIT_COLORS.length];
 }
+
+// One source of truth: h.color. Anything drawn for a habit - its row, its
+// cells, the Day page list, the graph, the legend, the Progress page - reads
+// that field and nothing else.
+function habitInk(h, i) { return (h && h.color) || habitColor(i || 0); }
 
 function assignHabitColours(d) {
   const seen = new Set();
   (d.habits || []).forEach((h, i) => {
-    if (!h.color || HABIT_DOTS.indexOf(h.color) === -1 || seen.has(h.color)) {
-      const free = HABIT_DOTS.find((c) => !seen.has(c));
-      h.color = free || HABIT_DOTS[i % HABIT_DOTS.length];
+    const ok = h.color && HEX_COLOUR.test(h.color);
+    if (!ok || seen.has(h.color)) {
+      const free = HABIT_COLORS.find((c) => !seen.has(c));
+      h.color = free || HABIT_COLORS[i % HABIT_COLORS.length];
     }
     seen.add(h.color);
   });
 }
+
+/* ---- the habit's own palette -------------------------------------------
+   A small row of inks under the habit's dot. Picking one sets that habit's
+   colour and saves; everything that shows the habit follows on the next
+   draw, because it all reads h.color. */
+
+function closeHabitPalette() {
+  const old = document.getElementById('habit-palette');
+  if (old) old.remove();
+}
+
+function openHabitPalette(habitId, anchor) {
+  closeHabitPalette();
+  const list = habits();
+  const h = list.find((x) => x.id === habitId);
+  if (!h || !anchor) return;
+  const pop = document.createElement('div');
+  pop.id = 'habit-palette';
+  pop.className = 'habit-palette';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', 'Colour for this habit');
+  pop.innerHTML = HABIT_COLORS.map((c) => {
+    const on = String(h.color || '').toLowerCase() === c.toLowerCase();
+    return `<button type="button" class="sw${on ? ' on' : ''}" data-set-habit-color="${esc(habitId)}" data-color="${c}" aria-label="${c}" aria-pressed="${on ? 'true' : 'false'}" style="--dot:${c}"></button>`;
+  }).join('');
+  document.body.appendChild(pop);
+  const r = anchor.getBoundingClientRect();
+  const w = pop.offsetWidth || 180;
+  const hh = pop.offsetHeight || 80;
+  const left = Math.max(10, Math.min(window.innerWidth - w - 10, r.left - 10));
+  let top = r.bottom + 8;
+  if (top + hh > window.innerHeight - 10) top = Math.max(10, r.top - hh - 8);
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+}
+
+function setHabitColor(habitId, colour) {
+  if (!HEX_COLOUR.test(colour || '')) return;
+  const h = habits().find((x) => x.id === habitId);
+  if (!h) return;
+  h.color = colour;
+  closeHabitPalette();
+  touch();
+  route();
+}
+
 
 function habitCount(habit, monthKey, total) {
   let done = 0;
@@ -1351,7 +1426,7 @@ function habitsGraph(habitList, y, m, key, total) {
   }
   const rows = habitList.map((h, i) => {
     const done = habitCount(h, key, total);
-    return { label: h.name, value: done, display: `${Math.round((done / total) * 100)}%`, color: h.color || habitColor(i) };
+    return { label: h.name, value: done, display: `${Math.round((done / total) * 100)}%`, color: habitInk(h, i) };
   });
   const months = [];
   for (let back = 5; back >= 0; back -= 1) {
@@ -1385,7 +1460,7 @@ function habitRowsHTML(habitList, y, m, key, total) {
     let done = 0;
     // The habit's own ink, on every day box and beside the name, so a row is
     // one colour even before anything is ticked.
-    const color = h.color || habitColor(hi);
+    const color = habitInk(h, hi);
     const cells = Array.from({ length: total }, (_, i) => {
       const k = `${key}-${pad(i + 1)}`;
       const on = Boolean(h.checks && h.checks[k]);
@@ -1393,8 +1468,8 @@ function habitRowsHTML(habitList, y, m, key, total) {
       const dow = new Date(y, m, i + 1).getDay();
       return `<button class="cell dot ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" style="--dot:${color}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button>`;
     }).join('');
-    return `<div class="hg-row" data-habit-row="${h.id}">
-      <div class="hg-name"><i class="hdot" style="--dot:${color}" aria-hidden="true"></i><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></div>
+    return `<div class="hg-row" data-habit-row="${h.id}" style="--dot:${color}">
+      <div class="hg-name"><button class="hdot" type="button" data-habit-color="${h.id}" title="Change colour" aria-label="Colour for ${esc(h.name)}"></button><span class="hname">${esc(h.name)}</span><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></div>
       <div class="hg-days">${cells}</div>
       <div class="hg-total" data-count="${h.id}">${done}</div>
     </div>`;
@@ -1994,7 +2069,7 @@ function habitLineChart(habitList, y, m) {
       if (h.checks && h.checks[`${key}-${pad(d)}`]) kept += 1;
       pts.push({ d, v: kept });
     }
-    return { name: h.name, color: h.color || habitColor(i), pts, total: kept };
+    return { name: h.name, color: habitInk(h, i), pts, total: kept };
   }).sort((a, b) => a.total - b.total);
   const top = Math.max(1, ...series.map((s) => s.total));
   const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
@@ -2349,8 +2424,21 @@ function addToList(path, value) {
 }
 
 function onClick(e) {
-  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode],[data-habits-mode],[data-calc]');
+  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode],[data-habits-mode],[data-calc],[data-habit-color],[data-set-habit-color]');
   if (!target) return;
+
+  const colourFor = target.getAttribute('data-habit-color');
+  if (colourFor) {
+    e.preventDefault();
+    openHabitPalette(colourFor, target);
+    return;
+  }
+  const colourPick = target.getAttribute('data-set-habit-color');
+  if (colourPick) {
+    e.preventDefault();
+    setHabitColor(colourPick, target.getAttribute('data-color'));
+    return;
+  }
 
   if (target.hasAttribute('data-habit') && target.getAttribute('data-date')) {
     // One path for every habit mark, whether it is a day-page row or a Habits
@@ -2881,6 +2969,14 @@ function bindShell() {
     if (!els.accountMenu.contains(e.target) && e.target !== els.accountBtn) {
       els.accountMenu.classList.add('hidden');
     }
+    const pop = document.getElementById('habit-palette');
+    if (pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('[data-habit-color]'))) {
+      pop.remove();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeHabitPalette();
   });
 
   pickerEls.body.addEventListener('click', (e) => {
