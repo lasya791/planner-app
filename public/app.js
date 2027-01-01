@@ -4716,6 +4716,11 @@ async function boot() {
     }
   } catch (err) { /* older server, leave both tabs */ }
   bindShell();
+  // The worker is what lets Chrome offer "Install the app". It caches nothing,
+  // so it can never serve an old build.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* install stays unavailable */ });
+  }
   try {
     const me = await api('GET', '/api/me');
     state.email = me.email;

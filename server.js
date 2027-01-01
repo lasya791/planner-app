@@ -628,7 +628,7 @@ const publicDir = path.join(__dirname, 'public');
 const BUILD_ID = (() => {
   try {
     const hash = crypto.createHash('sha1');
-    ['server.js', 'public/app.js', 'public/crypto.js', 'public/styles.css'].forEach((rel) => {
+    ['server.js', 'public/app.js', 'public/crypto.js', 'public/styles.css', 'public/sw.js'].forEach((rel) => {
       try { hash.update(require('node:fs').readFileSync(path.join(__dirname, rel))); } catch (err) { /* not shipped here */ }
     });
     return hash.digest('hex').slice(0, 7);
