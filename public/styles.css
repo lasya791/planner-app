@@ -2932,3 +2932,10 @@ body::after,
 
 /* the stamp sits on top of the page, never tucked behind a card */
 body::after { z-index: 6; }
+
+/* On a phone the page fills the whole width, so the corner stamp always lands
+   on paper where beige ink cannot read. It stays a desktop detail, as it was
+   when she approved it. */
+@media (max-width: 720px) {
+  body::after { content: none; }
+}
