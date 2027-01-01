@@ -850,37 +850,65 @@ async function exportEncrypted() {
   }
 }
 
-async function downloadPdf() {
-  const btn = document.getElementById('pdf-btn');
-  const label = btn.textContent;
-  if (!window.buildPlannerPdf) {
-    window.alert('The PDF builder did not load. Reload the page and try again.');
-    return;
-  }
-  btn.disabled = true;
-  btn.textContent = 'Building the PDF…';
-  try {
-    const bytes = await window.buildPlannerPdf(state.doc, {
-      year: new Date().getFullYear(),
-      owner: state.email,
-    });
-    const blob = new Blob([bytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `planner-${new Date().getFullYear()}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-  } catch (err) {
-    window.alert('Could not build the PDF just now. ' + (err && err.message ? err.message : ''));
-  } finally {
-    btn.disabled = false;
-    btn.textContent = label;
-  }
+// The PDF is the browser's own print path. A Latin-only PDF writer could not
+// encode an emoji, a Devanagari or a Telugu character and threw the whole
+// export away for one of them; the print path draws the page with the fonts the
+// machine already has, so every script and every emoji comes out as itself.
+function printDayBlock(key) {
+  const day = state.doc.days[key] || {};
+  const d = fromKey(key);
+  const bits = [];
+  const top = (day.top || []).filter((t) => t && (t.text || '').trim());
+  if (top.length) bits.push(`<h3>Three things</h3><ul>${top.map((t) => `<li>${t.done ? '&#9745;' : '&#9744;'} ${esc(t.text)}</li>`).join('')}</ul>`);
+  const kept = habits().filter((h) => h.checks && h.checks[key]);
+  if (kept.length) bits.push(`<h3>Habits kept</h3><ul>${kept.map((h) => `<li>${esc(h.name)}</li>`).join('')}</ul>`);
+  if (day.mood) bits.push(`<h3>Mood</h3><p>${esc(day.mood)}</p>`);
+  if (day.journal && (day.journal.text || '').trim()) bits.push(`<h3>Journal</h3><p>${esc(day.journal.text)}</p>`);
+  if ((day.notes || '').trim()) bits.push(`<h3>Notes</h3><p>${esc(day.notes)}</p>`);
+  if ((day.evening || '').trim()) bits.push(`<h3>Evening</h3><p>${esc(day.evening)}</p>`);
+  return `<article class="p-day">
+    <h2>${d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
+    ${bits.join('') || '<p class="p-empty">Nothing written on this day.</p>'}
+  </article>`;
 }
 
+function printHTML() {
+  const d = state.cursor;
+  const start = startOfWeek(d);
+  const weekDays = Array.from({ length: 7 }, (_, i) => { const x = new Date(start); x.setDate(start.getDate() + i); return dkey(x); });
+  const mKey = mkey(d);
+  const monthName = `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  const monthDays = Object.keys(state.doc.days || {})
+    .filter((k) => k.startsWith(mKey) && dayHasContent(k)).sort();
+  const entries = journalEntries();
+  const notes = state.doc.notes || '';
+
+  return `
+    <header class="p-head">
+      <h1>${d.getFullYear()} Planner</h1>
+      <p>${esc(state.email || '')} &middot; printed ${new Date().toLocaleDateString()}</p>
+    </header>
+    <section class="p-sec"><h2 class="p-sec-title">Day</h2>${printDayBlock(dkey(d))}</section>
+    <section class="p-sec"><h2 class="p-sec-title">Week</h2>
+      ${weekDays.map((k) => printDayBlock(k)).join('')}
+    </section>
+    <section class="p-sec"><h2 class="p-sec-title">Month &middot; ${monthName}</h2>
+      ${monthDays.length ? monthDays.map((k) => printDayBlock(k)).join('') : '<p class="p-empty">Nothing written this month.</p>'}
+    </section>
+    <section class="p-sec"><h2 class="p-sec-title">Journal</h2>
+      ${entries.length ? entries.map((e) => `<article class="p-day"><h2>${esc(e.k)}</h2><p>${esc(e.text)}</p>${e.evening ? `<p>${esc(e.evening)}</p>` : ''}</article>`).join('') : '<p class="p-empty">No journal entries yet.</p>'}
+    </section>
+    <section class="p-sec"><h2 class="p-sec-title">Notes</h2>
+      ${notes.trim() ? `<p>${esc(notes)}</p>` : '<p class="p-empty">Nothing on the notes page.</p>'}
+    </section>`;
+}
+
+function downloadPdf() {
+  const out = document.getElementById('print-doc');
+  if (!out) return;
+  out.innerHTML = printHTML();
+  window.print();
+}
 // What is actually in a planner, in words, so an import can say what it is
 // about to put in and what it is about to replace.
 function backupSummary(doc) {
