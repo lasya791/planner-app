@@ -84,28 +84,8 @@ function daysInYear(year) {
   return isLeapYear(year) ? 366 : 365;
 }
 
-// Weeks are ISO 8601: Monday to Sunday, and week 1 is the week holding the
-// first Thursday. That means the days around New Year can belong to the week
-// year of the year before or after, which is why the label names that year
-// only when it differs from the year on the page.
-function weekLabel(d) {
-  const week = isoWeek(d);
-  const weekYear = isoWeekYear(d);
-  return weekYear === d.getFullYear() ? `Week ${week}` : `Week ${week} of ${weekYear}`;
-}
-
-function isoWeekYear(d) {
-  const t = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  t.setDate(t.getDate() - ((t.getDay() + 6) % 7) + 3);
-  return t.getFullYear();
-}
-function isoWeek(d) {
-  const t = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const day = (t.getDay() + 6) % 7;
-  t.setDate(t.getDate() - day + 3);
-  const first = new Date(t.getFullYear(), 0, 4);
-  return 1 + Math.round(((t - first) / 86400000 - 3 + ((first.getDay() + 6) % 7)) / 7);
-}
+// She does not want week numbers anywhere in the planner, so nothing here
+// counts weeks: a week is named by the dates it holds.
 
 /* -------------------------------- helpers -------------------------------- */
 
@@ -1683,7 +1663,7 @@ function renderWeek() {
     <div class="page-head">
       <div>
         <h2>${label}</h2>
-        <p class="page-sub">${weekLabel(start)} · ${start.getDate()} ${MONTHS[start.getMonth()]} ${start.getFullYear()} – ${end.getDate()} ${MONTHS[end.getMonth()]} ${end.getFullYear()}</p>
+        <p class="page-sub">${start.getDate()} ${MONTHS[start.getMonth()]} ${start.getFullYear()} – ${end.getDate()} ${MONTHS[end.getMonth()]} ${end.getFullYear()}</p>
       </div>
       ${periodNav('week', 'Previous week', 'Next week')}
     </div>
