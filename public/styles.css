@@ -407,7 +407,7 @@ a { color: inherit; text-decoration: none; }
 .goal:hover { background: transparent; }
 /* A goal row being written in is not a pill and not a fill: the rule under the
    row is the only cue, and it runs the full width of the row. */
-.goal:focus-within { background: transparent; box-shadow: inset 0 -1px 0 var(--line); }
+.goal:focus-within { background: transparent; border-radius: 0; box-shadow: inset 0 -1px 0 var(--line); }
 .goal input[type="text"]:focus,
 .goal textarea.grow:focus { border-bottom-color: transparent; }
 .goal input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); flex: none; }
