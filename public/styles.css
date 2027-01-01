@@ -2991,3 +2991,56 @@ select {
 [data-theme="dark"] select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 2.2 L6 6.1 L10.5 2.2' fill='none' stroke='%23e0cdb2' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
+
+/* ---- the section tag, take three ---------------------------------------
+   It separates by value, not by outline: a warm tan one clear step off the
+   card's cream, no hard ring, a small hand-cut scallop, a soft stitch, and
+   nothing tilted. */
+.card-title,
+[data-theme="dark"] .card-title {
+  background: #e3c9a4;
+  color: #3f2a1a;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  padding: 7px 17px 8px;
+  border: 0;
+  border-radius: 1px;
+  transform: none;
+  box-shadow: 0 3px 6px -5px rgba(0, 0, 0, 0.5);
+}
+
+.card-title::before,
+[data-theme="dark"] .card-title::before {
+  background-image:
+    radial-gradient(circle at 3.5px 3px, #e3c9a4 0 2.7px, rgba(227, 201, 164, 0) 3px),
+    radial-gradient(circle at 3.5px 3px, #e3c9a4 0 2.7px, rgba(227, 201, 164, 0) 3px);
+  background-size: 7px 6px, 7px 6px;
+  top: -3px;
+  bottom: -3px;
+}
+
+.card-title::after,
+[data-theme="dark"] .card-title::after {
+  inset: 3px 5px;
+  border: 1px dashed rgba(63, 42, 26, 0.26);
+  border-radius: 1px;
+}
+
+[data-theme="dark"] .card-title {
+  background: #7c5b39;
+  color: #f6ead4;
+}
+[data-theme="dark"] .card-title::before {
+  background-image:
+    radial-gradient(circle at 3.5px 3px, #7c5b39 0 2.7px, rgba(124, 91, 57, 0) 3px),
+    radial-gradient(circle at 3.5px 3px, #7c5b39 0 2.7px, rgba(124, 91, 57, 0) 3px);
+}
+[data-theme="dark"] .card-title::after { border-color: rgba(246, 234, 212, 0.24); }
+
+@media (max-width: 720px) {
+  .card-title,
+  [data-theme="dark"] .card-title { font-size: 12px; padding: 6px 14px 7px; }
+}
