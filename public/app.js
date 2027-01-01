@@ -1536,8 +1536,12 @@ function renderDay() {
 }
 
 
-function journalListHTML(entries) {
+function journalListHTML(entries, query) {
+  const q = (query || '').trim();
   if (!entries.length) {
+    // A search that finds nothing is not an empty journal, and saying so would
+    // tell her she never wrote the thing she is looking at.
+    if (q) return `<p class="empty-hint">No journal entries match &ldquo;${esc(q)}&rdquo;. Journal search looks at the journal line and the evening line of each day, not at Notes, the week plan or habits.</p>`;
     return '<p class="empty-hint">Nothing written yet. Open a day and write in its Journal card.</p>';
   }
   return entries.map((e) => {
@@ -2751,7 +2755,7 @@ function onInput(e) {
     const filtered = journalEntries().filter((entry) => !q
       || `${entry.text} ${entry.evening} ${entry.k}`.toLowerCase().includes(q));
     const list = document.getElementById('journal-list');
-    if (list) list.innerHTML = journalListHTML(filtered);
+    if (list) list.innerHTML = journalListHTML(filtered, el.value);
     return;
   }
 
