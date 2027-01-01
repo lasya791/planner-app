@@ -2462,8 +2462,8 @@ body {
    ======================================================================== */
 
 :root {
-  --ground: #4a2f1f;          /* chocolate: the leather cover */
-  --ground-2: #4a2f1f;        /* the bar is the same chocolate */
+  --ground: #2f1f14;          /* her swatch: the leather cover */
+  --ground-2: #2f1f14;        /* the bar is the same brown */
   --ground-ink: #f6e8d4;      /* lettering on leather */
   --ground-soft: rgba(246, 232, 212, 0.62);
   --ground-line: rgba(246, 232, 212, 0.3);
