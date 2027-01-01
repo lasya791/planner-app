@@ -336,6 +336,21 @@ async function migrateAccounts() {
       moved += 1;
     }
     if (moved) console.log(`migrated ${moved} accounts into the users table`);
+    // An account that set up a login reset before salts were stored per
+    // account used the value derived from the server secret. Pin it now, while
+    // that is still the secret in use, so a later rotation cannot quietly
+    // invalidate a reset she has already set up.
+    if (store.getResetSalt && store.setResetSalt) {
+      let pinned = 0;
+      for (const user of await store.listUsers()) {
+        if (!user.recoveryVerifierHash) continue;
+        const existing = await store.getResetSalt(user.id).catch(() => null);
+        if (existing) continue;
+        await store.setResetSalt(user.id, fallbackSalt(user.email)).catch(() => null);
+        pinned += 1;
+      }
+      if (pinned) console.log(`pinned the reset salt for ${pinned} account${pinned === 1 ? '' : 's'}`);
+    }
   } catch (err) {
     accountsMigrated = false;
     console.error('account migration failed', err && err.message);
