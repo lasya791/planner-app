@@ -1720,3 +1720,118 @@ body.dragging-goal .habit-table tbody tr { cursor: grabbing; }
   .hg-row .cell.dot { height: 16px; }
   .hg-day.quiet { color: transparent; }
 }
+
+/* --------------------------- leather grain ------------------------------- */
+/* Her journal cover: deep warm brown leather (#583620 where it averages),
+   a fine grain, a soft sheen and a stitched seam in tan thread (#b48b62).
+   The grain is noise, not a photograph, and it sits at a few percent so the
+   words on top stay the first thing you see. */
+
+:root {
+  --leather-deep: #583620;
+  --leather-tan: #b48b62;
+  --grain-page: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.21 0 0 0 0 0.12 0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23g)'/%3E%3C/svg%3E");
+  --grain-panel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.21 0 0 0 0 0.12 0 0 0 0.10 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23g)'/%3E%3C/svg%3E");
+  --grain-bar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.30 0 0 0 0 0.18 0 0 0 0 0.10 0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+[data-theme="dark"] {
+  --leather-deep: #3a2418;
+  --grain-page: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.93 0 0 0 0 0.84 0 0 0 0 0.72 0 0 0 0.10 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23g)'/%3E%3C/svg%3E");
+  --grain-panel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.93 0 0 0 0 0.84 0 0 0 0 0.72 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23g)'/%3E%3C/svg%3E");
+  --grain-bar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.93 0 0 0 0 0.84 0 0 0 0 0.72 0 0 0 0.08 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+/* The page keeps its washes, with the grain over them and a deeper brown at
+   the bottom edge so the sheet feels like it has a cover under it. */
+body {
+  background-image:
+    var(--grain-page),
+    radial-gradient(42rem 24rem at 10% -8%, rgba(214, 176, 142, 0.34), rgba(214, 176, 142, 0) 70%),
+    radial-gradient(32rem 20rem at 92% 2%, rgba(199, 154, 132, 0.22), rgba(199, 154, 132, 0) 72%),
+    radial-gradient(30rem 18rem at 50% 108%, rgba(168, 178, 154, 0.2), rgba(168, 178, 154, 0) 70%),
+    radial-gradient(60rem 42rem at 50% 122%, rgba(88, 54, 32, 0.1), rgba(88, 54, 32, 0) 62%);
+  background-size: 200px 200px, auto, auto, auto, auto;
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+  background-attachment: scroll, fixed, fixed, fixed, fixed;
+}
+
+[data-theme="dark"] body {
+  background-image:
+    var(--grain-page),
+    radial-gradient(42rem 24rem at 10% -8%, rgba(120, 74, 52, 0.4), rgba(120, 74, 52, 0) 70%),
+    radial-gradient(32rem 20rem at 92% 2%, rgba(96, 60, 46, 0.34), rgba(96, 60, 46, 0) 72%),
+    radial-gradient(30rem 18rem at 50% 108%, rgba(70, 80, 62, 0.3), rgba(70, 80, 62, 0) 70%),
+    radial-gradient(60rem 42rem at 50% 122%, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0) 62%);
+}
+
+/* Panels get the same grain, fainter, so they read as leather-paper rather
+   than flat cards. */
+.card,
+.card.journal,
+.journal-card,
+.sheet-card {
+  background-image: var(--grain-panel);
+  background-repeat: repeat;
+  background-size: 200px 200px;
+  background-position: 0 0;
+}
+
+/* The dark theme paints its cards with a gradient, so the grain has to be
+   stacked in front of that gradient rather than replacing it. */
+[data-theme="dark"] .card {
+  background-image: var(--grain-panel), linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+  background-repeat: repeat, no-repeat;
+  background-size: 200px 200px, auto;
+}
+
+[data-theme="dark"] .card.journal,
+[data-theme="dark"] .journal-card {
+  background-image: var(--grain-panel), linear-gradient(180deg, rgba(169, 90, 82, 0.12), rgba(255, 255, 255, 0.015));
+  background-repeat: repeat, no-repeat;
+  background-size: 200px 200px, auto;
+}
+
+/* The top band is the cover: tan leather with the grain, and one light
+   stitched seam along its bottom edge. */
+.topbar {
+  background-color: #f6ebda;
+  background-image: var(--grain-bar);
+  background-repeat: repeat;
+  background-size: 200px 200px;
+  border-bottom: 1px solid rgba(180, 139, 98, 0.5);
+}
+
+.topbar::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 4px;
+  border-top: 1.5px dashed rgba(180, 139, 98, 0.5);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .topbar {
+  background-color: #2b211a;
+  background-image: var(--grain-bar);
+  background-repeat: repeat;
+  background-size: 200px 200px;
+  border-bottom: 1px solid rgba(180, 139, 98, 0.32);
+}
+
+[data-theme="dark"] .topbar::after {
+  border-top-color: rgba(196, 158, 116, 0.35);
+}
+
+/* The account button carries the leather itself. */
+.topbar-right .ghost.account {
+  background: var(--leather-deep);
+  color: #f7ecdd;
+}
+
+[data-theme="dark"] .topbar-right .ghost.account {
+  background: #4a3122;
+  color: #f4e9dc;
+}
+
