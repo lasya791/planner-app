@@ -375,7 +375,6 @@ const TEMPLATES = [
     blurb: 'The whole day on one page: what it is for, three things that matter, and how it went.',
     fields: [
       { key: 'intention', label: 'Today is about', type: 'text', placeholder: 'one sentence' },
-      { key: 'three', label: 'Three things that matter today', type: 'area', placeholder: '1. ' },
       { key: 'wentwell', label: 'What went well', type: 'area' },
       { key: 'change', label: 'What I would change', type: 'area' },
       { key: 'tomorrow', label: 'Tomorrow starts with', type: 'text' },
@@ -1740,6 +1739,9 @@ function route() {
   // the document and let enterApp() draw it.
   if (!state.doc) return;
   closeHabitPalette();
+  // A template sheet belongs to the page it was opened on. Leaving that page
+  // with it still up used to write the template into the page she had left.
+  if (pickerEls.sheet && !pickerEls.sheet.classList.contains('hidden')) closePicker();
   const raw = decodeURIComponent(String(location.hash || '').replace(/^#\/?/, ''));
   const parts = raw.split('/').filter(Boolean);
   const view = VIEWS.includes(parts[0]) ? parts[0] : 'day';
@@ -2262,9 +2264,18 @@ function setHabitColor(habitId, colour) {
 }
 
 
+// Ticks on days that have not arrived yet are ignored here: the grid lets her
+// tick ahead, but a day that has not happened cannot be "kept", and counting it
+// pushed the share over 100%.
 function habitTicksIn(habit, monthKey) {
   const checks = (habit && habit.checks) || {};
-  return Object.keys(checks).filter((k) => checks[k] && k.indexOf(monthKey) === 0).length;
+  const parts = String(monthKey || '').split('-').map(Number);
+  const limit = parts.length === 2 ? daysCountedIn(parts[0], parts[1] - 1) : 0;
+  return Object.keys(checks).filter((k) => {
+    if (!checks[k] || k.indexOf(monthKey) !== 0) return false;
+    const day = Number(k.slice(8, 10));
+    return Number.isFinite(day) && day >= 1 && day <= limit;
+  }).length;
 }
 
 function habitCount(habit, monthKey, total) {
@@ -2308,12 +2319,12 @@ function habitsGraph(habitList, y, m, key, total) {
   const rows = habitList.map((h, i) => {
     const counted = habitCountedDays(h, y, m);
     const done = habitTicksIn(h, key);
-    const pct = counted ? Math.round((done / counted) * 100) : 0;
+    const pct = counted ? Math.min(100, Math.round((done / counted) * 100)) : 0;
     return { label: h.name, value: pct, display: `${pct}%`, color: habitInk(h, i), done, counted };
   });
   const totalDone = rows.reduce((t, r) => t + r.done, 0);
   const totalCounted = rows.reduce((t, r) => t + r.counted, 0);
-  const overall = totalCounted ? Math.round((totalDone / totalCounted) * 100) : 0;
+  const overall = totalCounted ? Math.min(100, Math.round((totalDone / totalCounted) * 100)) : 0;
   const months = [];
   for (let back = 5; back >= 0; back -= 1) {
     const dt = new Date(y, m - back, 1);
@@ -2331,7 +2342,7 @@ function habitsGraph(habitList, y, m, key, total) {
     months.push({
       label: monthNames[dt.getMonth()],
       full: `${monthNames[dt.getMonth()]} ${dt.getFullYear()}`,
-      value: possible ? (ticks / possible) * 100 : null,
+      value: possible ? Math.min(100, (ticks / possible) * 100) : null,
       partial: counted > 0 && counted < full,
     });
   }
@@ -3213,7 +3224,8 @@ function progressLineChart(cfg) {
     yTop = Math.ceil(yTop / st) * st;
     ticks = [];
     for (let v = 0; v <= yTop; v += st) ticks.push(v);
-    stepNote = ` Each line across is ${st} ${cfg.unitWord || ''}.`;
+    const word = cfg.unitWord || '';
+    stepNote = ` Each line across is ${st} ${st === 1 ? (cfg.unitWordOne || word) : word}.`;
   } else {
     ticks = cfg.ticks || [0, Math.round(yTop / 2), yTop];
   }
@@ -3430,6 +3442,7 @@ function renderProgress() {
       series: [{ name: 'Days written', color: 'var(--sage)', pts: journalPts, total: writtenDays }],
       integer: true,
       unitWord: 'days',
+      unitWordOne: 'day',
       sub: `Days with a journal entry, counted up day by day through ${MONTHS[monthIndex]} ${year}.`,
       axes: 'Up: days written so far this month, a count of days. Along the bottom: day of the month.',
       label: 'Days written through the month',
@@ -3447,6 +3460,7 @@ function renderProgress() {
       series: [{ name: 'Things done', color: 'var(--accent)', pts: tasksPts, total: tRun }],
       integer: true,
       unitWord: 'things',
+      unitWordOne: 'thing',
       sub: `Things you ticked off, counted up day by day through ${MONTHS[monthIndex]} ${year}.`,
       axes: 'Up: things ticked off so far this month, a count. Along the bottom: day of the month.',
       label: 'Things finished through the month',
@@ -3941,7 +3955,13 @@ function onClick(e) {
     if (Array.isArray(rows)) {
       const moneyList = /^finance\.[^.]+\.(income|bills|expenses)$/.exec(addRow);
       if (moneyList) {
-        rows.push(blankMoneyRow(moneyList[1]));
+        // Clicking "+ Add" and changing her mind used to leave a blank row
+        // behind. If the last row is still empty, that is the row to type in.
+        const last = rows[rows.length - 1];
+        const lastEmpty = last && !String(last.label || '').trim()
+          && !String(last.other || '').trim()
+          && !String(last.amount == null ? '' : last.amount).trim();
+        if (!lastEmpty) rows.push(blankMoneyRow(moneyList[1]));
       } else {
         let width = Array.isArray(rows[0]) ? rows[0].length : 0;
         if (!width) {
@@ -3964,6 +3984,12 @@ function onClick(e) {
     const idx = Number(parts.pop());
     const rows = getPath(state.doc, parts.join('.'));
     if (Array.isArray(rows) && Number.isInteger(idx)) {
+      // A money row is a number she typed. There is no undo for it, so ask.
+      if (/^finance\./.test(parts.join('.'))) {
+        const row = rows[idx] || {};
+        const what = String(row.label || '').trim() || String(row.amount == null ? '' : row.amount).trim() || 'this row';
+        if (!window.confirm(`Remove ${what}? This cannot be undone.`)) return;
+      }
       rows.splice(idx, 1);
       touch();
       route();

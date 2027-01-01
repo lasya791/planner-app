@@ -1788,6 +1788,21 @@ body.dragging-goal .habit-table tbody tr { cursor: grabbing; }
 .hg-row:hover .del { opacity: 0.6; }
 .hg-row .del:hover { color: var(--warn); }
 .hg-row.habit-dragging { background: var(--accent-wash); box-shadow: inset 3px 0 0 var(--accent); }
+
+/* On a phone the month is wider than the card. Squeezing 31 boxes into 324px
+   made every tick target about 9px across, which is not tappable. The grid
+   scrolls sideways instead, with boxes close to the month grid's day cells. */
+@media (max-width: 720px) {
+  .habit-grid {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+  .hg-row { min-width: 1180px; grid-template-columns: minmax(150px, 190px) 1fr 34px; }
+  .hg-days { grid-template-columns: repeat(31, minmax(30px, 1fr)); gap: 3px; }
+  .hg-row .cell.dot { height: 40px; border-radius: 6px; }
+  .hg-day { font-size: 10px; }
+}
 .habit-grid .hg-row[data-habit-row] { cursor: grab; }
 
 @media (hover: none) { .hg-row .del { opacity: 0.5; } }
@@ -3553,4 +3568,29 @@ body,
   font-size: 12px;
   line-height: 1.45;
   color: var(--muted);
+}
+
+/* The habit grid on a phone: 31 boxes squeezed into a card gave a 9x16px
+   target for the one thing she does every day. The table scrolls sideways
+   instead, with cells close to the month grid's day cells. */
+@media (max-width: 720px) {
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .habit-table { min-width: 1240px; }
+  .habit-table th.name, .habit-table td.name { width: 150px; max-width: 150px; }
+  .habit-table th, .habit-table td { padding: 4px 0; }
+  .habit-table td { height: 44px; }
+  .habit-table td .cell.dot { width: 34px; height: 38px; border-radius: 6px; margin: 0 auto; }
+  .habit-table td.count { width: 26px; font-size: 11px; }
+  .habit-table th { font-size: 10px; }
+}
+
+/* The phone habit grid again, last so it wins over the stacked layout above:
+   one box per day at a size a thumb can hit, and the month scrolls sideways
+   rather than squeezing 31 boxes into the card. */
+@media (max-width: 720px) {
+  .habit-grid { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .hg-row { min-width: 1190px; }
+  .hg-row .hg-days { grid-template-columns: repeat(31, minmax(32px, 1fr)); gap: 3px; }
+  .hg-row .cell.dot { height: 38px; border-radius: 6px; }
+  .hg-day { font-size: 10px; }
 }
