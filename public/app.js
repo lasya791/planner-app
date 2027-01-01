@@ -1414,18 +1414,40 @@ function refreshScrollCues(root) {
 
 // A narrower window means different line breaks, so the boxes are measured again.
 let growTimer = null;
+let refitWaiting = false;
+
+function typingNow() {
+  const el = document.activeElement;
+  return Boolean(el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT'));
+}
+
+// A chart drawn for a desk width cannot just be squeezed into a phone: the
+// lettering inside it shrinks with the box, so it is drawn again at the new
+// width. That never happens while she is in a field, because redrawing the page
+// would take the caret out of the sentence she is writing; it waits for her to
+// leave the field instead.
+function refitCharts() {
+  if (!state.doc) return;
+  if (Math.abs(chartWidth(true) - lastChartW) <= 24) return;
+  if (typingNow()) { refitWaiting = true; return; }
+  refitWaiting = false;
+  route();
+}
+
 window.addEventListener('resize', () => {
   clearTimeout(growTimer);
   growTimer = setTimeout(() => {
     growAll(els.view);
     applyRuleMetrics(els.view);
-    // A chart drawn for a desk width cannot just be squeezed into a phone: the
-    // lettering inside it shrinks with the box. Redraw it at the new width.
-    if (state.doc && Math.abs(chartWidth(true) - lastChartW) > 24) route();
+    refitCharts();
   }, 120);
 });
 window.addEventListener('orientationchange', () => {
-  setTimeout(() => { if (state.doc) route(); }, 260);
+  setTimeout(() => { refitCharts(); }, 260);
+});
+document.addEventListener('focusout', () => {
+  if (!refitWaiting) return;
+  setTimeout(() => { if (!typingNow()) refitCharts(); }, 80);
 });
 
 // Keep the tab row pinned to its start whenever every tab already fits, so a
@@ -3122,7 +3144,7 @@ function progressScatter(cfg) {
   return `<p class="chart-sub">${esc(cfg.sub || '')}</p>
   <div class="habit-lines-wrap">
     <svg viewBox="0 0 ${W} ${H}" class="progress-scatter" role="img" aria-label="${esc(cfg.label || 'How much of each day got done')}">${grid}${avgLine}${marks}${xLabels}</svg>
-    <p class="chart-axis">Up: share of that day's things you ticked, 0% to 100%. Along the bottom: day of the month.</p>
+    <p class="chart-axis">Up: how much of that day you got through, 0% to 100% — the share of that day's things you ticked, or the share of habits you kept when nothing was written in three things. Along the bottom: day of the month.</p>
     <div class="legend">
       <span class="legend-item"><i style="background:var(--accent)"></i>things done that day</span>
       <span class="legend-item"><i style="background:var(--sage)"></i>habits kept, no three things written</span>
