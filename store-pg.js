@@ -181,6 +181,52 @@ async function bumpTokenVersion(id) {
   return res.rows.length ? Number(res.rows[0].tv) : null;
 }
 
+/* ------------------------------ rate limits -------------------------------
+ * One row per key, counted by a single statement so two processes cannot both
+ * read a stale count. Kept in the database because a serverless host runs
+ * several copies of the app, and a per-process counter is no limit at all.
+ */
+let limitsReady = null;
+
+function ensureLimits() {
+  if (!limitsReady) {
+    limitsReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS rate_limits (
+        key text PRIMARY KEY,
+        count integer NOT NULL DEFAULT 0,
+        first_at timestamptz NOT NULL DEFAULT now()
+      )
+    `).catch((err) => {
+      limitsReady = null;
+      throw err;
+    });
+  }
+  return limitsReady;
+}
+
+// Counts one hit and says whether it is still inside the allowance.
+async function rateHit(key, windowMs, max) {
+  await ensureLimits();
+  const res = await pool.query(
+    `INSERT INTO rate_limits (key, count, first_at) VALUES ($1, 1, now())
+     ON CONFLICT (key) DO UPDATE SET
+       count = CASE WHEN rate_limits.first_at < now() - ($2::bigint * interval '1 millisecond')
+                    THEN 1 ELSE rate_limits.count + 1 END,
+       first_at = CASE WHEN rate_limits.first_at < now() - ($2::bigint * interval '1 millisecond')
+                       THEN now() ELSE rate_limits.first_at END
+     RETURNING count`,
+    [key, Math.round(windowMs)]
+  );
+  const count = Number(res.rows[0].count) || 1;
+  return { allowed: count <= max, count };
+}
+
+// Old rows would otherwise sit in the table for ever.
+async function pruneLimits(olderThanMs) {
+  await ensureLimits();
+  await pool.query("DELETE FROM rate_limits WHERE first_at < now() - ($1::bigint * interval '1 millisecond')", [Math.round(olderThanMs)]);
+}
+
 async function deleteJSON(path) {
   await ensureSchema();
   await pool.query('DELETE FROM documents WHERE path = $1', [path]);
@@ -192,4 +238,4 @@ async function ping() {
   return true;
 }
 
-module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion };
+module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion, rateHit, pruneLimits };

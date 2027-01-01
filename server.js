@@ -18,7 +18,10 @@ const store = require('./store');
 const scrypt = promisify(crypto.scrypt);
 
 const app = express();
-app.set('trust proxy', true);
+// One proxy hop, the one our host adds. Trusting every hop let the caller set
+// X-Forwarded-For and so choose its own "IP", which made the login limit
+// meaningless. Set TRUST_PROXY_HOPS if the app is ever put behind more.
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 1));
 app.disable('x-powered-by');
 // Two routes carry the whole planner, so they get room; everything else takes
 // a small body only, so a huge request cannot make the server parse megabytes
@@ -219,42 +222,59 @@ function validEmail(email) {
 
 /* ------------------------------ login limits ------------------------------ */
 
-const attempts = new Map();
-function tooManyAttempts(ip) {
-  const row = attempts.get(ip);
-  if (!row) return false;
-  if (Date.now() - row.first > 15 * 60 * 1000) {
-    attempts.delete(ip);
-    return false;
-  }
-  return row.count >= 12;
-}
-const signups = new Map();
-function tooManySignups(ip) {
-  const row = signups.get(ip);
-  if (!row) return false;
-  if (Date.now() - row.first > 60 * 60 * 1000) {
-    signups.delete(ip);
-    return false;
-  }
-  return row.count >= 5;
-}
-function noteSignup(ip) {
-  const row = signups.get(ip);
-  if (!row || Date.now() - row.first > 60 * 60 * 1000) {
-    signups.set(ip, { first: Date.now(), count: 1 });
-    return;
-  }
-  row.count += 1;
+// The address to count against. Our host appends the real client address to
+// X-Forwarded-For, so the last entry is the one it wrote and cannot be set by
+// the caller; anything earlier in that header can be forged, so it is ignored.
+function clientIp(req) {
+  const raw = String((req.headers && req.headers['x-forwarded-for']) || '');
+  const last = raw.split(',').map((v) => v.trim()).filter(Boolean).pop();
+  if (last) return last;
+  return req.ip || 'unknown';
 }
 
-function noteAttempt(ip) {
-  const row = attempts.get(ip);
-  if (!row || Date.now() - row.first > 15 * 60 * 1000) {
-    attempts.set(ip, { first: Date.now(), count: 1 });
-    return;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX = 12;
+const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
+const SIGNUP_MAX = 5;
+const RESET_WINDOW_MS = 15 * 60 * 1000;
+const RESET_MAX = 6;
+
+// A per-process fallback for a host with no database. In production the count
+// lives in the database, because a serverless host runs several copies of this
+// file at once and a counter in one of them stops nothing.
+const memoryLimits = new Map();
+
+function memoryHit(key, windowMs, max) {
+  const now = Date.now();
+  const row = memoryLimits.get(key);
+  if (!row || now - row.first > windowMs) {
+    memoryLimits.set(key, { first: now, count: 1 });
+    return { allowed: 1 <= max, count: 1 };
   }
   row.count += 1;
+  return { allowed: row.count <= max, count: row.count };
+}
+
+// Counts one attempt and answers whether it is still inside the allowance. A
+// database failure lets the attempt through rather than locking her out.
+async function limitHit(key, windowMs, max) {
+  if (store.rateHit) {
+    try {
+      const out = await store.rateHit(key, windowMs, max);
+      if (out && typeof out.allowed === 'boolean') return out;
+    } catch (err) {
+      console.error('shared limit failed', err && err.message);
+    }
+  }
+  return memoryHit(key, windowMs, max);
+}
+
+async function tooManyAttempts(ip) {
+  return !(await limitHit(`login:${ip}`, LOGIN_WINDOW_MS, LOGIN_MAX)).allowed;
+}
+
+async function tooManySignups(ip) {
+  return !(await limitHit(`signup:${ip}`, SIGNUP_WINDOW_MS, SIGNUP_MAX)).allowed;
 }
 
 /* ---------------------------------- docs --------------------------------- */
@@ -374,10 +394,8 @@ app.post('/api/signup', async (req, res) => {
       return res.status(403).json({ error: 'This planner is private. Sign in with the account it was made for.' });
     }
 
-    const ip = req.ip || 'unknown';
-    if (tooManyAttempts(ip)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes and try again.' });
-    if (tooManySignups(ip)) return res.status(429).json({ error: 'Too many accounts from this connection. Try again later.' });
-    noteSignup(ip);
+    const ip = clientIp(req);
+    if (await tooManySignups(ip)) return res.status(429).json({ error: 'Too many accounts from this connection. Try again later.' });
 
     const existing = await readUsers();
     if (existing.users.some((u) => u.email === email)) {
@@ -429,9 +447,8 @@ app.post('/api/login', async (req, res) => {
   try {
     const email = normaliseEmail(req.body && req.body.email);
     const password = String((req.body && req.body.password) || '');
-    const ip = req.ip || 'unknown';
-    if (tooManyAttempts(ip)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes and try again.' });
-    noteAttempt(ip);
+    const ip = clientIp(req);
+    if (await tooManyAttempts(ip)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes and try again.' });
 
     const data = await readUsers();
     const user = data.users.find((u) => u.email === email);
