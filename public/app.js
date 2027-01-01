@@ -874,7 +874,7 @@ function printDayBlock(key) {
   </article>`;
 }
 
-function printHTML() {
+function printAtoms() {
   const d = state.cursor;
   const start = startOfWeek(d);
   const weekDays = Array.from({ length: 7 }, (_, i) => { const x = new Date(start); x.setDate(start.getDate() + i); return dkey(x); });
@@ -887,31 +887,103 @@ function printHTML() {
     .filter((k) => k.startsWith(mKey) && dayHasContent(k)).sort();
   const entries = journalEntries();
   const notes = state.doc.notes || '';
+  const atoms = [];
+  const sec = (title) => atoms.push({ kind: 'sec', html: `<h2 class="p-sec-title">${title}</h2>` });
+  const day = (html) => atoms.push({ kind: 'day', html });
+  const none = (text) => atoms.push({ kind: 'day', html: `<p class="p-empty">${text}</p>` });
 
-  return `
-    <header class="p-head">
+  atoms.push({ kind: 'head', html: `<header class="p-head">
       <h1>${d.getFullYear()} Planner</h1>
       <p>${esc(state.email || '')} &middot; printed ${new Date().toLocaleDateString()}</p>
-    </header>
-    <section class="p-sec"><h2 class="p-sec-title">Day</h2>${printDayBlock(dkey(d))}</section>
-    <section class="p-sec"><h2 class="p-sec-title">Week</h2>
-      ${weekFilled.length ? weekFilled.map((k) => printDayBlock(k)).join('') : '<p class="p-empty">Nothing written this week.</p>'}
-    </section>
-    <section class="p-sec"><h2 class="p-sec-title">Month &middot; ${monthName}</h2>
-      ${monthDays.length ? monthDays.map((k) => printDayBlock(k)).join('') : '<p class="p-empty">Nothing written this month.</p>'}
-    </section>
-    <section class="p-sec"><h2 class="p-sec-title">Journal</h2>
-      ${entries.length ? entries.map((e) => `<article class="p-day"><h2>${esc(fromKey(e.k).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</h2><p>${esc(e.text)}</p>${e.evening ? `<p>${esc(e.evening)}</p>` : ''}</article>`).join('') : '<p class="p-empty">No journal entries yet.</p>'}
-    </section>
-    <section class="p-sec"><h2 class="p-sec-title">Notes</h2>
-      ${notes.trim() ? `<p>${esc(notes)}</p>` : '<p class="p-empty">Nothing on the notes page.</p>'}
-    </section>`;
+    </header>` });
+
+  sec('Day');
+  day(printDayBlock(dkey(d)));
+
+  sec('Week');
+  if (weekFilled.length) weekFilled.forEach((k) => day(printDayBlock(k)));
+  else none('Nothing written this week.');
+
+  sec(`Month &middot; ${monthName}`);
+  if (monthDays.length) monthDays.forEach((k) => day(printDayBlock(k)));
+  else none('Nothing written this month.');
+
+  sec('Journal');
+  if (entries.length) {
+    entries.forEach((e) => day(`<article class="p-day"><h2>${esc(fromKey(e.k).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</h2><p>${esc(e.text)}</p>${e.evening ? `<p>${esc(e.evening)}</p>` : ''}</article>`));
+  } else none('No journal entries yet.');
+
+  sec('Notes');
+  if (notes.trim()) day(`<p>${esc(notes)}</p>`);
+  else none('Nothing on the notes page.');
+
+  return atoms;
+}
+
+function printHTML() {
+  return printAtoms().map((a) => a.html).join('');
+}
+
+// Sheets are built here, not left to the browser's own page breaking: a
+// section heading must never be the last thing on a page, and a printed second
+// sheet needs the planner's name and its page number on it.
+function buildPrintPages() {
+  const atoms = printAtoms();
+  const MM = 96 / 25.4;
+  const pageInner = (297 - 32) * MM;
+  const widthMm = 210 - 28;
+  let measure = document.getElementById('print-measure');
+  if (!measure) {
+    measure = document.createElement('div');
+    measure.id = 'print-measure';
+    measure.className = 'p-scope';
+    measure.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(measure);
+  }
+  measure.style.cssText = `position:fixed;left:-10000px;top:0;width:${widthMm}mm;display:block;`;
+  measure.innerHTML = `<div class="p-run"><span>2027 Planner</span><span>page 2 of 2</span></div>` +
+    atoms.map((a) => a.html).join('');
+  const kids = [...measure.children];
+  const outer = (el) => {
+    const cs = getComputedStyle(el);
+    return el.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+  };
+  const runH = outer(kids[0]);
+  const heights = kids.slice(1).map(outer);
+  measure.innerHTML = '';
+  measure.style.display = 'none';
+
+  const pages = [];
+  const overflow = new Set();
+  let cur = [];
+  let used = 0;
+  let i = 0;
+  while (i < atoms.length) {
+    const cap = pages.length === 0 ? pageInner : pageInner - runH;
+    let need = heights[i];
+    // A heading travels with the first block under it.
+    if (atoms[i].kind === 'sec' && i + 1 < atoms.length) need += heights[i + 1];
+    if (cur.length && used + need > cap) { pages.push(cur); cur = []; used = 0; continue; }
+    if (!cur.length && heights[i] > cap) overflow.add(pages.length);
+    cur.push(i);
+    used += heights[i];
+    i += 1;
+  }
+  if (cur.length) pages.push(cur);
+
+  const total = pages.length;
+  return pages.map((idxs, pi) => {
+    const run = pi === 0 ? '' :
+      `<div class="p-run"><span>2027 Planner</span><span>page ${pi + 1} of ${total}</span></div>`;
+    const cls = 'p-page' + (overflow.has(pi) ? ' p-overflow' : '');
+    return `<div class="${cls}">${run}${idxs.map((j) => atoms[j].html).join('')}</div>`;
+  }).join('');
 }
 
 function downloadPdf() {
   const out = document.getElementById('print-doc');
   if (!out) return;
-  out.innerHTML = printHTML();
+  out.innerHTML = buildPrintPages();
   window.print();
 }
 // What is actually in a planner, in words, so an import can say what it is
