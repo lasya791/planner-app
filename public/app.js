@@ -190,7 +190,22 @@ function recall(key) {
 
 function normaliseDoc(doc) {
   const d = doc && typeof doc === 'object' ? doc : {};
-  if (!Array.isArray(d.yearGoals)) d.yearGoals = [];
+  // Year-level content belongs to one year. Goals used to be a single list for
+  // the whole planner, so anything written before this belongs to 2027, the
+  // year the planner was made for.
+  if (!d.years || typeof d.years !== 'object' || Array.isArray(d.years)) d.years = {};
+  if (Array.isArray(d.yearGoals) && d.yearGoals.length) {
+    const carry = '2027';
+    if (!d.years[carry] || typeof d.years[carry] !== 'object') d.years[carry] = { goals: [] };
+    if (!Array.isArray(d.years[carry].goals)) d.years[carry].goals = [];
+    d.years[carry].goals = d.yearGoals.concat(d.years[carry].goals);
+  }
+  delete d.yearGoals;
+  Object.keys(d.years).forEach((k) => {
+    const yv = d.years[k];
+    if (!yv || typeof yv !== 'object' || Array.isArray(yv)) d.years[k] = { goals: [] };
+    else if (!Array.isArray(d.years[k].goals)) d.years[k].goals = [];
+  });
   if (!d.months || typeof d.months !== 'object') d.months = {};
   if (!d.days || typeof d.days !== 'object') d.days = {};
   if (!Array.isArray(d.habits)) d.habits = [];
@@ -204,6 +219,14 @@ function normaliseDoc(doc) {
   });
   assignHabitColours(d);
   return d;
+}
+
+function ensureYear(key) {
+  if (!state.doc.years) state.doc.years = {};
+  if (!state.doc.years[key] || typeof state.doc.years[key] !== 'object') state.doc.years[key] = { goals: [] };
+  const yv = state.doc.years[key];
+  if (!Array.isArray(yv.goals)) yv.goals = [];
+  return yv;
 }
 
 function ensureMonth(key) {
@@ -1537,7 +1560,8 @@ function periodNav(unit, back, forward) {
 
 function renderYear() {
   const y = state.cursor.getFullYear();
-  const goals = state.doc.yearGoals;
+  const goals = ensureYear(String(y)).goals;
+  const goalsPath = `years.${y}.goals`;
 
   const minis = MONTHS.map((name, mi) => {
     const first = new Date(y, mi, 1);
@@ -1569,7 +1593,7 @@ function renderYear() {
     <div class="grid-2">
       <section class="card">
         <h3 class="card-title">Goals for the year</h3>
-        ${goalsBlock('yearGoals', goals, 'Add a goal for the year')}
+        ${goalsBlock(goalsPath, goals, 'Add a goal for the year')}
       </section>
       <section class="card">
         <div class="year-grid">${minis}</div>
@@ -1694,7 +1718,7 @@ function renderDay() {
     <div class="day-head">
       <div>
         <h2>${weekday}, ${d.getDate()} ${MONTHS[d.getMonth()]}</h2>
-        <p class="page-sub">Day ${dayOfYear(d)} of ${daysInYear(d.getFullYear())} in ${d.getFullYear()} · ${weekLabel(d)}</p>
+        <p class="page-sub">Day ${dayOfYear(d)} of ${daysInYear(d.getFullYear())} in ${d.getFullYear()}</p>
       </div>
       ${periodNav('day', 'Previous day', 'Next day')}
     </div>
@@ -3064,8 +3088,7 @@ function toggleHabit(habitId, dateKey) {
 function addToList(path, value) {
   const list = getPath(state.doc, path);
   if (!Array.isArray(list)) return;
-  if (path === 'yearGoals') list.push({ text: value, done: false });
-  else if (path.endsWith('.goals')) list.push({ text: value, done: false });
+  if (path.endsWith('.goals')) list.push({ text: value, done: false });
   else if (path === 'habits') list.push({ id: newId(), name: value, checks: {}, color: nextHabitColor() });
 }
 
@@ -3124,7 +3147,7 @@ function onClick(e) {
     addToList(addPath, value);
     if (input) { input.value = ''; autoGrow(input); }
     touch();
-    if (addPath === 'yearGoals' || addPath.endsWith('.goals')) {
+    if (addPath.endsWith('.goals')) {
       const list = getPath(state.doc, addPath);
       const first = els.view.querySelector(`.goal[data-goal-list="${addPath}"]`);
       const holder = first && first.parentNode;

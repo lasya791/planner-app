@@ -149,7 +149,7 @@ function noteAttempt(ip) {
 function emptyDoc() {
   return {
     v: 1,
-    yearGoals: [],
+    years: {},
     months: {},
     days: {},
     habits: [],
