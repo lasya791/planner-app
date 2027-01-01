@@ -228,7 +228,7 @@ function chartHabits() {
   const live = habits();
   const past = archivedHabits()
     .filter((h) => h.checks && Object.keys(h.checks).length)
-    .map((h) => ({ ...h, archived: true, name: `${h.name} (archived)` }));
+    .map((h) => ({ ...h, archived: true, name: `${h.name} (kept)` }));
   return live.concat(past);
 }
 
@@ -1559,14 +1559,16 @@ function askHabitDelete(habit, onKeep, onWipe) {
   bar.setAttribute('role', 'dialog');
   bar.setAttribute('aria-label', `Remove ${habit.name}`);
   bar.innerHTML = `
-    <div class="ask-text">
-      <strong>Remove “${esc(habit.name)}”?</strong>
-      <span class="ask-keep-note">Keep the days you did: the habit leaves the list, the days stay in your graphs.</span>
-      <span class="ask-wipe-note">Delete it all: the habit and every day you ticked go with it.</span>
-    </div>
-    <button type="button" id="ask-keep" class="ask-primary">Keep the days you did</button>
-    <button type="button" id="ask-wipe" class="ask-wipe">Delete it all</button>
-    <button type="button" id="ask-cancel" class="ask-cancel">Cancel</button>`;
+    <strong class="ask-title">Remove “${esc(habit.name)}”?</strong>
+    <button type="button" id="ask-keep" class="ask-choice ask-primary">
+      <b>Keep the days you did</b>
+      <i>the habit leaves the list, the days stay in your graphs</i>
+    </button>
+    <button type="button" id="ask-wipe" class="ask-choice ask-wipe">
+      <b>Delete it all</b>
+      <i>the habit and every day you ticked go with it</i>
+    </button>
+    <div class="ask-foot"><button type="button" id="ask-cancel" class="ask-cancel">Cancel</button></div>`;
   document.body.appendChild(bar);
   const kill = () => { const el = document.getElementById('ask-bar'); if (el) el.remove(); };
   bar.querySelector('#ask-keep').addEventListener('click', () => { kill(); onKeep(); });
@@ -1760,7 +1762,28 @@ function renderHabits() {
           </div>
         </div>`
     : '<p class="empty-hint">Add your first habit above. Every day of the month gets a box to tick.</p>'}
+      ${archivedBlock()}
     </section>`;
+}
+
+// The quiet home for habits whose days were kept when the habit was removed.
+// One link at the foot of the tab, closed until she opens it.
+function archivedBlock() {
+  const list = archivedHabits();
+  if (!list.length) return '';
+  const rows = list.map((h) => {
+    const days = Object.keys(h.checks || {}).length;
+    return `<div class="arch-row" data-arch-row="${h.id}">
+      <span class="arch-dot" style="--dot:${esc(h.color || 'var(--accent)')}"></span>
+      <span class="arch-name">${esc(h.name)}</span>
+      <span class="arch-days">${days} day${days === 1 ? '' : 's'} kept</span>
+      <button type="button" class="arch-del" data-arch-remove="${h.id}">Remove for good</button>
+    </div>`;
+  }).join('');
+  return `<div class="archived-block">
+    <button type="button" class="arch-toggle" data-arch-toggle aria-expanded="false">Archived habits (${list.length})</button>
+    <div class="arch-list" hidden>${rows}</div>
+  </div>`;
 }
 
 /* -------------------------------- progress -------------------------------- */
@@ -2709,7 +2732,7 @@ function addToList(path, value) {
 }
 
 function onClick(e) {
-  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode],[data-habits-mode],[data-calc],[data-habit-color],[data-set-habit-color]');
+  const target = e.target.closest('[data-goto],[data-step],[data-add],[data-add-top],[data-del],[data-del-habit],[data-habit],[data-open-picker],[data-template-insert],[data-add-row],[data-del-row],[data-del-block],[data-mood],[data-money-mode],[data-habits-mode],[data-calc],[data-habit-color],[data-set-habit-color],[data-arch-toggle],[data-arch-remove]');
   if (!target) return;
 
   const colourFor = target.getAttribute('data-habit-color');
@@ -2806,6 +2829,33 @@ function onClick(e) {
       return;
     }
     route();
+    return;
+  }
+
+  if (target.hasAttribute('data-arch-toggle')) {
+    const list = document.querySelector('.arch-list');
+    const btn = target;
+    if (list) {
+      const open = list.hasAttribute('hidden');
+      if (open) list.removeAttribute('hidden'); else list.setAttribute('hidden', '');
+      btn.setAttribute('aria-expanded', String(open));
+    }
+    return;
+  }
+
+  const archRemove = target.getAttribute('data-arch-remove');
+  if (archRemove) {
+    const list = archivedHabits();
+    const gone = list.find((h) => h.id === archRemove);
+    if (gone) {
+      const ok = window.confirm(`Remove “${gone.name}” for good? The days you kept will go too.`);
+      if (ok) {
+        const i = list.findIndex((h) => h.id === archRemove);
+        if (i >= 0) list.splice(i, 1);
+        touch();
+        route();
+      }
+    }
     return;
   }
 
