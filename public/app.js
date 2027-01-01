@@ -889,7 +889,9 @@ const VIEWS = ['year', 'month', 'week', 'day', 'journal', 'habits', 'notes', 'te
 
 function keyFor(view, cursor) {
   if (view === 'year') return String(cursor.getFullYear());
-  if (view === 'month' || view === 'habits' || view === 'progress') return mkey(cursor);
+  // money was missing here, so its arrows fell back to an empty key and jumped
+  // back to today's month every time.
+  if (view === 'month' || view === 'habits' || view === 'progress' || view === 'money') return mkey(cursor);
   if (view === 'week' || view === 'day') return dkey(cursor);
   return '';
 }
