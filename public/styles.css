@@ -2005,3 +2005,205 @@ body {
     color: rgba(196, 158, 116, 0.26);
   }
 }
+
+/* -------------------- vintage: the pieces themselves --------------------- */
+/* One set, not a pile of effects: paper chips for tabs and quiet buttons,
+   kraft for the loud labels, burgundy for the one action that matters, dashed
+   sepia rules for anything you can write in. */
+
+/* top bar: the year as a kraft sticker */
+.brand-year {
+  display: inline-block;
+  background: var(--kraft);
+  color: var(--kraft-ink);
+  font-size: 17px;
+  line-height: 1.2;
+  padding: 2px 9px 3px;
+  border-radius: 3px;
+  transform: rotate(-1deg);
+  box-shadow: 0 1px 0 rgba(60, 45, 25, 0.18);
+}
+.brand-word { color: var(--sepia); }
+
+/* tabs: sepia at rest, kraft paper when current */
+.tabs a {
+  color: var(--sepia);
+  border-radius: 6px;
+  padding: 5px 9px;
+}
+.tabs a:hover { background: rgba(138, 101, 68, 0.13); color: var(--ink); }
+.tabs a.is-on,
+[data-theme="dark"] .tabs a.is-on {
+  background: var(--kraft);
+  color: var(--kraft-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 0 rgba(60, 45, 25, 0.2);
+}
+
+/* the small buttons in the top bar: paper chips with a dashed edge */
+.topbar-right .ghost {
+  background: var(--card);
+  border: 1px dashed rgba(138, 101, 68, 0.55);
+  color: var(--soft);
+  border-radius: 6px;
+}
+.topbar-right .ghost:hover { background: var(--paper-deep); color: var(--ink); }
+.topbar-right .ghost.account,
+[data-theme="dark"] .topbar-right .ghost.account {
+  background: var(--leather-deep);
+  border: 1px solid transparent;
+  color: #f7ecdd;
+}
+
+/* panels: a touch squarer, so they read as paper rather than cards */
+.card,
+.auth-card,
+.sheet-card { border-radius: 12px; }
+
+/* the filled action */
+.btn-primary {
+  background: var(--accent);
+  color: #fdf3e6;
+  border-radius: 7px;
+  letter-spacing: 0.01em;
+  box-shadow: 0 2px 0 rgba(60, 45, 25, 0.16);
+}
+.btn-primary:hover { background: var(--accent-ink); }
+[data-theme="dark"] .btn-primary { background: var(--accent); color: #2a1d17; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+
+/* the quiet ones, like + Add income */
+.ghost,
+.mini-btn,
+.add-row button {
+  border: 1px dashed rgba(138, 101, 68, 0.55);
+  background: transparent;
+  color: var(--soft);
+  border-radius: 7px;
+}
+.ghost:hover,
+.mini-btn:hover,
+.add-row button:hover { background: rgba(138, 101, 68, 0.12); color: var(--ink); }
+
+/* the remove crosses */
+.del { color: var(--sepia); }
+.del:hover { color: var(--accent); }
+
+/* writing surfaces */
+input,
+textarea { caret-color: var(--accent); }
+.add-row input,
+.add-row textarea.grow { background: rgba(255, 255, 255, 0.4); border: 1px dashed rgba(138, 101, 68, 0.45); border-radius: 7px; }
+[data-theme="dark"] .add-row input,
+[data-theme="dark"] .add-row textarea.grow { background: rgba(255, 255, 255, 0.03); }
+.add-row input:focus,
+.add-row textarea.grow:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+
+/* the expense dropdown */
+.money-cat {
+  background: rgba(138, 101, 68, 0.1);
+  border: 1px dashed rgba(138, 101, 68, 0.5);
+  color: var(--soft);
+  border-radius: 6px;
+}
+.money-other { background: rgba(255, 255, 255, 0.4); border: 1px dashed rgba(138, 101, 68, 0.45); border-radius: 6px; }
+[data-theme="dark"] .money-other { background: rgba(255, 255, 255, 0.04); }
+
+/* tick boxes: a small square of paper, filled burgundy when ticked */
+.goal input[type="checkbox"],
+.three-row input[type="checkbox"],
+.tpl-row input[type="checkbox"],
+.habit-row input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  flex: none;
+  border: 1.5px solid rgba(110, 90, 67, 0.7);
+  border-radius: 3px;
+  background: var(--card);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+}
+.goal input[type="checkbox"]:checked,
+.three-row input[type="checkbox"]:checked,
+.tpl-row input[type="checkbox"]:checked,
+.habit-row input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.goal input[type="checkbox"]:checked::after,
+.three-row input[type="checkbox"]:checked::after,
+.tpl-row input[type="checkbox"]:checked::after,
+.habit-row input[type="checkbox"]:checked::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid #fdf3e6;
+  border-bottom: 2px solid #fdf3e6;
+  transform: rotate(-45deg) translate(0, -1px);
+}
+
+/* mood chips */
+.mood {
+  border: 1px dashed rgba(138, 101, 68, 0.5);
+  background: transparent;
+  color: var(--soft);
+}
+.mood:hover { background: rgba(138, 101, 68, 0.12); color: var(--ink); }
+.mood.on,
+[data-theme="dark"] .mood.on {
+  background: var(--kraft);
+  border-color: var(--kraft);
+  color: var(--kraft-ink);
+}
+
+/* calculator: a paper screen and paper keys */
+.calc-screen {
+  background: var(--paper-deep);
+  background-image: var(--grain-panel);
+  background-repeat: repeat;
+  background-size: 200px 200px;
+  border: 1px dashed rgba(138, 101, 68, 0.45);
+  border-radius: 8px;
+}
+.calc-key {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 1px 0 rgba(60, 45, 25, 0.1);
+}
+.calc-key:active { background: rgba(138, 101, 68, 0.18); transform: translateY(1px); }
+.calc-key.op { color: var(--accent); }
+.calc-key.fn { color: var(--sepia); }
+.calc-key.eq { background: var(--accent); border-color: var(--accent); color: #fdf3e6; box-shadow: 0 2px 0 rgba(60, 45, 25, 0.18); }
+.calc-key.eq:active { background: var(--accent-ink); }
+[data-theme="dark"] .calc-key.eq { color: #2a1d17; }
+
+/* charts: sepia grid, paper tracks, the two accents carry the series */
+.bar-track { background: rgba(138, 101, 68, 0.16); border-radius: 3px; }
+.bar-fill { border-radius: 3px; }
+.chart text,
+.money-line .axis { fill: var(--muted); }
+
+/* account menu and the lock screen sit on the same paper */
+.account-menu {
+  background: var(--card);
+  background-image: var(--grain-panel);
+  background-repeat: repeat;
+  background-size: 200px 200px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.auth-card {
+  background: var(--card);
+  background-image: var(--grain-panel);
+  background-repeat: repeat;
+  background-size: 200px 200px;
+  border: 1px solid var(--line);
+}
+.auth-card h1,
+.lock-card h1 { font-family: var(--serif); }
+
+/* the save note is a quiet sepia whisper */
+.save { color: var(--sepia); }
