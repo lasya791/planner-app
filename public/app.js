@@ -1767,7 +1767,7 @@ function moneyRows(list, key, kind, monthKey) {
     const other = kind === 'expenses' && (row.category || 'Other') === 'Other'
       ? `<input type="text" class="money-other" data-bind="${base}.other" value="${esc(row.other || '')}" placeholder="What was it?" aria-label="What the other expense was">`
       : '';
-    return `<div class="money-row">
+    return `<div class="money-row${kind === 'expenses' ? ' money-row-cat' : ''}">
       <textarea class="grow money-label" rows="1" data-bind="${base}.label" placeholder="${kind === 'income' ? 'Where it came from' : kind === 'bills' ? 'Which bill' : 'What you spent on'}">${esc(row.label || '')}</textarea>
       ${cat || other ? `<div class="money-cat-cell">${cat}${other}</div>` : ''}
       <input type="text" class="money-amount" inputmode="decimal" data-bind="${base}.amount" value="${esc(row.amount == null ? '' : String(row.amount))}" placeholder="0">

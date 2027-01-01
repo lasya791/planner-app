@@ -1372,6 +1372,22 @@ body {
   .bar-row { grid-template-columns: 74px 1fr 62px; font-size: 12.5px; }
   .money-row { grid-template-columns: 1fr 84px 22px; }
   .money-row .money-cat { grid-column: 1 / -1; justify-self: start; }
+  /* An expense row carries a category as well, and at phone width the four
+     columns squeezed the amount down to a few characters ("7000" showed as
+     "70"). Expense rows get two lines instead: name, amount and remove on the
+     first, the category and its "what was it" box under it. */
+  .money-row.money-row-cat {
+    grid-template-columns: minmax(0, 1fr) 88px 22px;
+    grid-template-areas: "label amount del" "cat cat cat";
+    align-items: center;
+    row-gap: 6px;
+  }
+  .money-row.money-row-cat .money-label { grid-area: label; }
+  .money-row.money-row-cat .money-amount { grid-area: amount; }
+  .money-row.money-row-cat .del { grid-area: del; }
+  .money-row.money-row-cat .money-cat-cell { grid-area: cat; flex-direction: row; align-items: center; gap: 6px; }
+  .money-row.money-row-cat .money-cat { width: auto; min-width: 88px; }
+  .money-row.money-row-cat .money-other { flex: 1 1 auto; }
 }
 
 /* ---- writing that grows instead of scrolling sideways ------------------ */
