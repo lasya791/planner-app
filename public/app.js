@@ -1817,6 +1817,14 @@ function renderMoney() {
   if (mode === 'graph') {
     const catColor = (c) => (c === 'Bills' ? 'var(--accent)' : c === 'Food' ? 'var(--dot-coral)' : c === 'Travel' ? 'var(--olive)' : c === 'Study' ? 'var(--sage)' : c === 'Fun' ? 'var(--dot-lilac)' : 'var(--muted)');
     const catTotals = new Map();
+    // Bills belong in this chart too: they are money that went out, and leaving
+    // them out made the graph disagree with the totals above it.
+    m.bills.forEach((r) => {
+      const amount = moneyNumber(r.amount);
+      if (!amount) return;
+      const label = r.label && r.label.trim() ? r.label.trim() : 'Bills';
+      catTotals.set(label, (catTotals.get(label) || 0) + amount);
+    });
     m.expenses.forEach((r) => {
       const amount = moneyNumber(r.amount);
       if (!amount) return;
@@ -1841,13 +1849,15 @@ function renderMoney() {
           <div class="card-head-row"><h3 class="card-title">In and out this month</h3><span class="card-count">${label}</span></div>
           ${moneyBars([
             { label: 'In', value: t.income, color: 'var(--sage)' },
-            { label: 'Out', value: t.out, color: 'var(--accent)' },
+            { label: 'Bills', value: t.bills, color: 'var(--accent)' },
+            { label: 'Expenses', value: t.expenses, color: 'var(--dot-coral)' },
+            { label: 'Out', value: t.out, color: 'var(--leather)' },
             { label: 'Left', value: Math.max(0, t.left), color: 'var(--olive)' },
           ])}
           <p class="money-note">${t.left < 0 ? `You are ${money(Math.abs(t.left))} over this month.` : `${money(t.left)} left of ${money(t.income)}.`}</p>
         </section>
         <section class="card">
-          <div class="card-head-row"><h3 class="card-title">Spend by category</h3><span class="card-count">${money(t.out)}</span></div>
+          <div class="card-head-row"><h3 class="card-title">Where the money went</h3><span class="card-count">${money(t.out)}</span></div>
           ${byCat.length ? moneyBars(byCat) : '<p class="empty-hint">Nothing spent yet this month. Add expenses on the List tab and they appear here.</p>'}
         </section>
         <section class="card money-wide">
