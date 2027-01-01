@@ -208,6 +208,8 @@ function ensureDay(key) {
   }
   if (typeof d.plan !== 'string') d.plan = '';
   if (typeof d.notes !== 'string') d.notes = '';
+  // A plain ruled pad of her own on this day, kept apart from the day's Notes.
+  if (typeof d.pad !== 'string') d.pad = '';
   if (typeof d.gratitude !== 'string') d.gratitude = '';
   if (!Array.isArray(d.blocks)) d.blocks = [];
   if (!d.journal || typeof d.journal !== 'object') d.journal = { text: '', mood: '' };
@@ -510,7 +512,7 @@ function renderTemplates() {
 function dayHasContent(key) {
   const d = state.doc.days[key];
   if (d) {
-    if ((d.notes || '').trim() || (d.plan || '').trim() || (d.gratitude || '').trim()) return true;
+    if ((d.notes || '').trim() || (d.plan || '').trim() || (d.gratitude || '').trim() || (d.pad || '').trim()) return true;
     if (d.journal && (d.journal.text || '').trim()) return true;
     if ((d.evening || '').trim()) return true;
     if (Array.isArray(d.top) && d.top.some((t) => t && (t.text || '').trim())) return true;
@@ -867,6 +869,7 @@ function printDayBlock(key) {
   if (day.journal && (day.journal.text || '').trim()) bits.push(`<h3>Journal</h3><p>${esc(day.journal.text)}</p>`);
   if ((day.gratitude || '').trim()) bits.push(`<h3>One good thing</h3><p>${esc(day.gratitude)}</p>`);
   if ((day.evening || '').trim()) bits.push(`<h3>Evening, one line</h3><p>${esc(day.evening)}</p>`);
+  if ((day.pad || '').trim()) bits.push(`<h3>Plain notes</h3><p>${esc(day.pad)}</p>`);
   if ((day.notes || '').trim()) bits.push(`<h3>Notes</h3><p>${esc(day.notes)}</p>`);
   return `<article class="p-day">
     <h2>${d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
@@ -1530,6 +1533,10 @@ function renderDay() {
           </div>
           <div class="habit-list">${habitRows}</div>
         </section>
+        <section class="card pad-card">
+          <h3 class="card-title">Plain notes</h3>
+          <textarea class="lined pad-area" data-bind="days.${k}.pad" aria-label="Plain notes for this day">${esc(day.pad || '')}</textarea>
+        </section>
       </div>
     </div>
     ${blocksSection('day', k)}`;
@@ -1541,10 +1548,18 @@ function journalListHTML(entries, query) {
   if (!entries.length) {
     // A search that finds nothing is not an empty journal, and saying so would
     // tell her she never wrote the thing she is looking at.
-    if (q) return `<p class="empty-hint">No journal entries match &ldquo;${esc(q)}&rdquo;. Journal search looks at the journal line and the evening line of each day, not at Notes, the week plan or habits.</p>`;
+    if (q) return `<p class="empty-hint">No entries match &ldquo;${esc(q)}&rdquo;. Search looks at the journal line, the evening line and the plain notes of each day. It does not search the Notes tab, the week plan or habits.</p>`;
     return '<p class="empty-hint">Nothing written yet. Open a day and write in its Journal card.</p>';
   }
   return entries.map((e) => {
+    if (e.pad) {
+      const body = e.text;
+      const label = fromKey(e.k).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+      return `<section class="card jentry" data-goto="day" data-key="${e.k}">
+      <div class="jentry-head"><span class="jdate">${esc(label)}</span><span class="jmood">plain notes</span></div>
+      <p class="jtext">${esc(body.slice(0, 360))}${body.length > 360 ? '…' : ''}</p>
+    </section>`;
+    }
     const d = fromKey(e.k);
     const label = d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
     const body = e.text || e.evening;
@@ -1569,7 +1584,7 @@ function renderJournal() {
       </div>
     </div>
     <div class="add-row" style="margin:0 0 18px">
-      <input type="text" data-journal-search placeholder="Search your journal" />
+      <input type="text" data-journal-search placeholder="Search journal, evening line and plain notes" />
     </div>
     <div id="journal-list" class="stack">${journalListHTML(entries)}</div>`;
 }
@@ -2754,6 +2769,17 @@ function onInput(e) {
     const q = el.value.trim().toLowerCase();
     const filtered = journalEntries().filter((entry) => !q
       || `${entry.text} ${entry.evening} ${entry.k}`.toLowerCase().includes(q));
+    // A day's plain notes are words she wrote and must be findable, even on a day
+    // whose journal line is empty.
+    if (q) {
+      Object.keys(state.doc.days || {}).forEach((k) => {
+        const pad = ((state.doc.days[k] || {}).pad || '').trim();
+        if (pad && pad.toLowerCase().includes(q) && !filtered.some((e) => e.k === k)) {
+          filtered.unshift({ k, text: pad, evening: '', mood: '', pad: true });
+        }
+      });
+      filtered.sort((a, b) => (a.k < b.k ? 1 : -1));
+    }
     const list = document.getElementById('journal-list');
     if (list) list.innerHTML = journalListHTML(filtered, el.value);
     return;
