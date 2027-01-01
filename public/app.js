@@ -326,13 +326,23 @@ function journalEntries() {
   return out;
 }
 
+// A day counts as written if either the journal line or the evening line has
+// words in it, which is how the entry list already counts them. Today only
+// counts once it has words, so a morning does not read as a broken run.
+function dayWritten(key) {
+  const day = state.doc.days && state.doc.days[key];
+  if (!day) return false;
+  const text = day.journal && day.journal.text ? String(day.journal.text).trim() : '';
+  const evening = day.evening ? String(day.evening).trim() : '';
+  return Boolean(text || evening);
+}
+
 function journalStreak() {
   let count = 0;
   let cursor = new Date();
+  if (!dayWritten(dkey(cursor))) cursor = addDays(cursor, -1);
   for (;;) {
-    const day = state.doc.days[dkey(cursor)];
-    const text = day && day.journal && day.journal.text ? day.journal.text.trim() : '';
-    if (!text) break;
+    if (!dayWritten(dkey(cursor))) break;
     count += 1;
     cursor = addDays(cursor, -1);
     if (count > 2000) break;
@@ -1729,7 +1739,7 @@ function renderDay() {
         <section class="card">
           <div class="card-head-row">
             <h3 class="card-title">Three things for today</h3>
-            <span class="card-count" data-three-count="${k}">${day.top.filter((t) => t.done).length} of ${day.top.length}</span>
+            <span class="card-count" data-three-count="${k}">${day.top.filter((t) => t.done && String(t.text || '').trim()).length} of ${day.top.filter((t) => String(t.text || '').trim()).length}</span>
           </div>
           <div class="three scroll-list">${rows}</div>
           <button class="add-thing" data-add-top="${k}">+ Add a thing</button>
@@ -1809,7 +1819,7 @@ function renderJournal() {
     <div class="page-head">
       <div>
         <h2>Journal</h2>
-        <p class="page-sub">${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}${streak ? ` · ${streak} day${streak === 1 ? '' : 's'} in a row` : ''}</p>
+        <p class="page-sub">${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}${streak ? ` · ${streak} day${streak === 1 ? '' : 's'} in a row${dayWritten(todayKey()) ? ' so far' : ''}` : ''}</p>
       </div>
     </div>
     <div class="add-row" style="margin:0 0 18px">
@@ -1985,6 +1995,11 @@ function setHabitColor(habitId, colour) {
 }
 
 
+function habitTicksIn(habit, monthKey) {
+  const checks = (habit && habit.checks) || {};
+  return Object.keys(checks).filter((k) => checks[k] && k.indexOf(monthKey) === 0).length;
+}
+
 function habitCount(habit, monthKey, total) {
   let done = 0;
   for (let i = 1; i <= total; i += 1) if (habit.checks && habit.checks[`${monthKey}-${pad(i)}`]) done += 1;
@@ -1993,20 +2008,27 @@ function habitCount(habit, monthKey, total) {
 
 function habitsLine(points) {
   if (!points.length) return '';
-  const W = 640, H = 200, L = 44, R = 44, T = 14, B = 44;
+  const W = chartWidth(true), H = 196, L = 48, R = 24, T = 14, B = 42;
   const step = points.length > 1 ? (W - L - R) / (points.length - 1) : 0;
   const py = (v) => T + (1 - Math.min(100, Math.max(0, v)) / 100) * (H - T - B);
-  const xy = points.map((p, i) => [L + i * step, py(p.value)]);
+  const xy = points.map((p, i) => [L + i * step, p.value == null ? null : py(p.value)]);
   const grid = [0, 50, 100].map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}%</text>`).join('');
-  const d = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
-  const dots = xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" style="fill:var(--accent)"><title>${esc(points[i].label)}: ${Math.round(points[i].value)}% of that month's habit days</title></circle>`).join('');
+  // A month with nothing recorded is a gap in the line, not a zero.
+  let d = '';
+  let pen = false;
+  xy.forEach((p, i) => {
+    if (p[1] == null) { pen = false; return; }
+    d += `${pen ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)} `;
+    pen = true;
+  });
+  const dots = xy.map((p, i) => (p[1] == null ? '' : `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" style="fill:var(--accent)"><title>${esc(points[i].full || points[i].label)}: ${Math.round(points[i].value)}% of the days you kept${points[i].partial ? ' (so far this month)' : ''}</title></circle>`)).join('');
   const labels = points.map((p, i) => `<text x="${xy[i][0].toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${esc(p.label)}</text>`).join('');
   return `<svg class="habit-lines" viewBox="0 0 ${W} ${H}" role="img" aria-label="Share of habit days kept, month by month">
     ${grid}
     <path d="${d}" fill="none" style="stroke:var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
     ${dots}${labels}
   </svg>
-  <p class="chart-axis">Up: share of that month's habit days you kept, 0% to 100%. Along the bottom: month.</p>`;
+  <p class="chart-axis">Up: share of that month's habit days you kept, 0% to 100%. Along the bottom: month. A month with nothing recorded is a gap, not a zero; the month you are in is counted to today.</p>`;
 }
 
 function habitsGraph(habitList, y, m, key, total) {
@@ -2014,33 +2036,50 @@ function habitsGraph(habitList, y, m, key, total) {
   if (!habitList.length) {
     return `<section class="card"><p class="empty-hint">Add a habit and its graph appears here.</p></section>`;
   }
+  // Each habit is measured against the days it could actually have been kept:
+  // from the day it was added, and only up to today when the month is this one.
   const rows = habitList.map((h, i) => {
-    const done = habitCount(h, key, total);
-    return { label: h.name, value: done, display: `${Math.round((done / total) * 100)}%`, color: habitInk(h, i) };
+    const counted = habitCountedDays(h, y, m);
+    const done = habitTicksIn(h, key);
+    const pct = counted ? Math.round((done / counted) * 100) : 0;
+    return { label: h.name, value: pct, display: `${pct}%`, color: habitInk(h, i), done, counted };
   });
+  const totalDone = rows.reduce((t, r) => t + r.done, 0);
+  const totalCounted = rows.reduce((t, r) => t + r.counted, 0);
+  const overall = totalCounted ? Math.round((totalDone / totalCounted) * 100) : 0;
   const months = [];
   for (let back = 5; back >= 0; back -= 1) {
     const dt = new Date(y, m - back, 1);
     const k = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}`;
-    const days = daysInMonth(dt.getFullYear(), dt.getMonth());
     let ticks = 0;
-    habitList.forEach((h) => { ticks += habitCount(h, k, days); });
-    const possible = habitList.length * days;
-    months.push({ label: monthNames[dt.getMonth()], full: `${monthNames[dt.getMonth()]} ${dt.getFullYear()}`, value: possible ? (ticks / possible) * 100 : 0 });
+    let possible = 0;
+    habitList.forEach((h) => {
+      const c = habitCountedDays(h, dt.getFullYear(), dt.getMonth());
+      if (!c) return;
+      possible += c;
+      ticks += habitTicksIn(h, k);
+    });
+    const full = daysInMonth(dt.getFullYear(), dt.getMonth());
+    const counted = daysCountedIn(dt.getFullYear(), dt.getMonth());
+    months.push({
+      label: monthNames[dt.getMonth()],
+      full: `${monthNames[dt.getMonth()]} ${dt.getFullYear()}`,
+      value: possible ? (ticks / possible) * 100 : null,
+      partial: counted > 0 && counted < full,
+    });
   }
-  const totalTicks = rows.reduce((t, r) => t + r.value, 0);
-  const possible = habitList.length * total;
-  const overall = possible ? Math.round((totalTicks / possible) * 100) : 0;
+  const monthsWithData = months.filter((x) => x.value != null);
+  const avg = monthsWithData.length ? Math.round(monthsWithData.reduce((t, x) => t + x.value, 0) / monthsWithData.length) : 0;
+  const detail = rows.map((r) => `${r.done} of ${r.counted} days`).join(', ');
   return `<div class="habit-graph">
     <section class="card">
       <div class="card-head-row"><h3 class="card-title">Completion this month</h3><span class="card-count">${overall}% of all habit days kept</span></div>
-      <p class="chart-sub">How many of ${MONTHS[m]} ${y}'s days you kept, one bar per habit.</p>
-      ${moneyBars(rows)}
-      <p class="chart-note">Bar length: share of that habit's days you kept, from 0% to 100%. The figure at the end of each bar is that share.</p>
+      <p class="chart-sub">How many of the days you kept, one bar per habit, counted over ${esc(countedPhrase(y, m))} (${esc(detail)}).</p>
+      ${moneyBars(rows, { max: 100, caption: `Bar length: share of that habit's days you kept, from 0% to 100% of the days counted above. The figure at the end of each bar is that share.` })}
     </section>
     <section class="card money-wide">
-      <div class="card-head-row"><h3 class="card-title">The last six months</h3><span class="card-count">${Math.round(months.reduce((t, x) => t + x.value, 0) / months.length)}% average across the six months</span></div>
-      <p class="chart-sub">Share of all habit days you kept, month by month, from ${months[0].full} to ${months[months.length - 1].full}.</p>
+      <div class="card-head-row"><h3 class="card-title">The last six months</h3><span class="card-count">${avg}% average across the ${monthsWithData.length} month${monthsWithData.length === 1 ? '' : 's'} with data</span></div>
+      <p class="chart-sub">Share of all habit days you kept, month by month, from ${months[0].full} to ${months[months.length - 1].full}. Months before a habit existed are left out.</p>
       ${habitsLine(months)}
     </section>
   </div>`;
@@ -2116,7 +2155,7 @@ function renderHabits() {
       ${habitList.length
     ? `<div class="scroll-list habit-scroll">
           <div class="habit-grid">
-            <div class="hg-row hg-head"><div class="hg-name"></div><div class="hg-days">${headCells}</div><div class="hg-total"></div></div>
+            <div class="hg-row hg-head"><div class="hg-name"></div><div class="hg-days">${headCells}</div><div class="hg-total">kept</div></div>
             ${body}
           </div>
         </div>`
@@ -2149,6 +2188,75 @@ function archivedBlock() {
 
 const MOOD_SCORE = { low: 1, flat: 2, okay: 3, good: 4, great: 5 };
 const MOOD_WORD = ['', 'Low', 'Flat', 'Okay', 'Good', 'Great'];
+
+// A chart is drawn in the width it will actually be shown at. A drawing made
+// at 640 wide and squeezed into a phone shrinks its own numbers to a smudge;
+// drawn at the phone's own width, a 10px number is 10px on the glass.
+function chartWidth(full) {
+  const vw = (els.view && els.view.clientWidth) || window.innerWidth || 640;
+  const inner = Math.max(240, vw - 52);
+  return Math.round(full ? inner : Math.max(240, (inner - 20) / 2));
+}
+
+/* --------------------------- chart helpers -------------------------------- */
+// How much of a month has actually happened: all of a past month, the days so
+// far of this one, none of a month still to come. Nothing is divided by days
+// that have not happened.
+function daysCountedIn(y, m) {
+  const now = new Date();
+  const first = new Date(y, m, 1);
+  const cur = new Date(now.getFullYear(), now.getMonth(), 1);
+  if (first > cur) return 0;
+  if (first.getTime() === cur.getTime()) return now.getDate();
+  return daysInMonth(y, m);
+}
+
+function countedPhrase(y, m) {
+  const n = daysCountedIn(y, m);
+  const now = new Date();
+  const isCurrent = now.getFullYear() === y && now.getMonth() === m;
+  if (!n) return 'no days yet';
+  if (isCurrent) return `the ${n} day${n === 1 ? '' : 's'} so far this month`;
+  return `all ${n} days of ${MONTHS[m]}`;
+}
+
+// A round step for a count axis, so it reads 0, 5, 10 and not 0, 7, 14.
+function niceStep(top) {
+  const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+  return steps.find((st) => top / st <= 4) || 1000;
+}
+
+// Evenly spaced day numbers: 1, 5, 9 ... never 1, 2, 4, 6.
+function dayTicks(days, W) {
+  const n = W < 420 ? 5 : 8;
+  const out = [];
+  for (let i = 0; i < n; i += 1) out.push(Math.round(1 + (i * (days - 1)) / (n - 1)));
+  return Array.from(new Set(out)).filter((d) => d >= 1 && d <= days);
+}
+
+// The month a habit starts counting from: when it was added, or failing that
+// the first day it was ever ticked.
+function habitSinceMonth(h) {
+  if (h && h.since) return String(h.since).slice(0, 7);
+  const keys = Object.keys((h && h.checks) || {}).filter((k) => h.checks[k]).sort();
+  return keys.length ? keys[0].slice(0, 7) : null;
+}
+
+// Days of that month the habit could have been kept: from the day it was added,
+// and only up to today when the month is this one.
+function habitCountedDays(h, y, m) {
+  const key = `${y}-${pad(m + 1)}`;
+  const end = daysCountedIn(y, m);
+  if (!end) return 0;
+  const since = habitSinceMonth(h);
+  if (since && since > key) return 0;
+  let start = 1;
+  if (since === key) {
+    const d = Number(String((h && h.since) || `${key}-01`).slice(8, 10));
+    if (d >= 1) start = d;
+  }
+  return Math.max(0, end - start + 1);
+}
 
 function lastDays(n) {
   const out = [];
@@ -2554,36 +2662,59 @@ function moneyTable(title, list, key, kind, monthKey, total) {
 function moneyBars(pairs, opts) {
   // Hand-drawn bars: no chart library, and it stays legible at phone width.
   const o = opts || {};
-  const max = Math.max(1, ...pairs.map((p) => Math.abs(p.value)));
+  const top = o.max != null ? o.max : Math.max(1, ...pairs.map((p) => Math.abs(p.value)));
   const rows = pairs.map((p) => {
-    const w = Math.max(2, Math.round((Math.abs(p.value) / max) * 100));
+    const share = Math.min(100, (Math.abs(p.value) / top) * 100);
+    const w = p.value === 0 ? 0 : Math.max(1.5, share);
     return `<div class="bar-row">
-      <span class="bar-label">${esc(p.label)}</span>
+      <span class="bar-label"><i class="bar-dot" style="background:${p.color || 'var(--accent)'}"></i>${esc(p.label)}</span>
       <span class="bar-track"><span class="bar-fill" style="width:${w}%;background:${p.color || 'var(--accent)'}"></span></span>
       <span class="bar-value">${esc(p.display != null ? p.display : money(p.value))}</span>
     </div>`;
   }).join('');
-  return `<div class="bars">${rows}</div>`;
+  const scale = o.scale === false ? '' : `<p class="chart-axis">${esc(o.caption || `Bar length: ${o.measure || 'amount in rupees'}, from ${money(0)} to ${money(top)} (the full width). The figure at the end of each bar is that amount.`)}</p>`;
+  return `<div class="bars">${rows}</div>${scale}`;
+}
+
+// A round step for a money axis: 0, 2000, 4000 rather than 0, 3250, 6500.
+function moneyStep(top) {
+  const steps = [100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000, 250000, 500000];
+  return steps.find((st) => top / st <= 4) || 1000000;
 }
 
 function moneyLine(points, opts) {
   const o = opts || {};
   if (!points.length) return '';
-  const W = 640;
-  const H = 150;
-  const pad = 26;
-  const max = Math.max(1, ...points.map((p) => p.value));
-  const step = points.length > 1 ? (W - pad * 2) / (points.length - 1) : 0;
-  const xy = points.map((p, i) => [pad + i * step, H - pad - (p.value / max) * (H - pad * 2)]);
-  const d = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
-  const dots = xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" style="fill:var(--accent)"><title>${esc(points[i].label)}: ${money(points[i].value)}</title></circle>`).join('');
-  const labels = points.map((p, i) => (i % Math.ceil(points.length / 6) === 0 || i === points.length - 1)
-    ? `<text x="${xy[i][0].toFixed(1)}" y="${H - 6}" class="axis">${esc(p.label)}</text>` : '').join('');
-  return `<svg class="money-line" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Month on month total spend">
-    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" style="stroke:var(--line)" stroke-width="1" />
+  // Rupee labels are wide, so the side gets room for them; the whole drawing is
+  // made at the width of the card it sits in.
+  const W = chartWidth(true), H = 236, T = 14, B = 42;
+  const peak = Math.max(1, ...points.filter((p) => p.value != null).map((p) => p.value));
+  // Round money on the side too: a tick reading 3,250 is not a scale anyone
+  // wants to read off a chart.
+  const mStep = moneyStep(peak);
+  const max = Math.ceil(peak / mStep) * mStep;
+  const tickVals = [];
+  for (let v = 0; v <= max; v += mStep) tickVals.push(v);
+  const L = Math.max(46, 12 + Math.max(...tickVals.map((v) => money(v).length)) * 5.8);
+  const R = 18;
+  const px = (i) => L + (points.length > 1 ? (i / (points.length - 1)) * (W - L - R) : 0);
+  const py = (v) => T + (1 - v / max) * (H - T - B);
+  const grid = tickVals.map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${esc(money(v))}</text>`).join('');
+  let d = '';
+  let pen = false;
+  points.forEach((p, i) => {
+    if (p.value == null) { pen = false; return; }
+    d += `${pen ? 'L' : 'M'}${px(i).toFixed(1)},${py(p.value).toFixed(1)} `;
+    pen = true;
+  });
+  const dots = points.map((p, i) => (p.value == null ? '' : `<circle cx="${px(i).toFixed(1)}" cy="${py(p.value).toFixed(1)}" r="3.4" style="fill:${p.partial ? 'none' : 'var(--accent)'};stroke:var(--accent)" stroke-width="${p.partial ? 1.6 : 0}"><title>${esc(p.full || p.label)}: ${money(p.value)} spent${p.partial ? ' so far this month' : ''}</title></circle>`)).join('');
+  const labels = points.map((p, i) => `<text x="${px(i).toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${esc(p.label)}</text>`).join('');
+  return `<p class="chart-sub">${esc(o.sub || '')}</p>
+  <svg class="money-line" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label || 'Spending month by month')}">${grid}
     <path d="${d}" fill="none" style="stroke:var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
     ${dots}${labels}
-  </svg>`;
+  </svg>
+  <p class="chart-axis">Up: rupees spent that month, from ${esc(money(0))} to ${esc(money(max))}. Along the bottom: month. A hollow dot is the month you are in, which is not over yet.</p>`;
 }
 
 
@@ -2632,7 +2763,9 @@ function renderMoney() {
     </div>`;
 
   if (mode === 'graph') {
-    const catColor = (c) => (c === 'Bills' ? 'var(--dot-2)' : c === 'Food' ? 'var(--dot-1)' : c === 'Travel' ? 'var(--dot-4)' : c === 'Study' ? 'var(--dot-3)' : c === 'Fun' ? 'var(--dot-6)' : 'var(--dot-9)');
+    // Every row gets its own ink, in the order they are drawn, so no two rows
+    // can end up the same colour and the dot beside each name is its key.
+    const CAT_INKS = ['var(--dot-1)', 'var(--dot-2)', 'var(--dot-4)', 'var(--dot-3)', 'var(--dot-6)', 'var(--dot-8)', 'var(--dot-9)', 'var(--dot-5)'];
     const catTotals = new Map();
     // Bills belong in this chart too: they are money that went out, and leaving
     // them out made the graph disagree with the totals above it.
@@ -2649,7 +2782,9 @@ function renderMoney() {
       const label = cat === 'Other' && r.other && r.other.trim() ? r.other.trim() : cat;
       catTotals.set(label, (catTotals.get(label) || 0) + amount);
     });
-    const byCat = [...catTotals.entries()].map(([label, value]) => ({ label, value, color: catColor(label) }));
+    const byCat = [...catTotals.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([label, value], i) => ({ label, value, color: CAT_INKS[i % CAT_INKS.length] }));
 
     const months = [];
     for (let i = 5; i >= 0; i -= 1) {
@@ -2657,29 +2792,41 @@ function renderMoney() {
       const k = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}`;
       const entry = state.doc.finance[k];
       const tt = entry ? moneyTotals(entry) : { out: 0, income: 0, left: 0 };
-      months.push({ label: MONTHS[dt.getMonth()].slice(0, 3), value: tt.out, key: k });
+      // A month with nothing recorded is a gap in the line, not a zero.
+      const hasRows = Boolean(entry) && (tt.out > 0 || tt.income > 0);
+      const full = daysInMonth(dt.getFullYear(), dt.getMonth());
+      const counted = daysCountedIn(dt.getFullYear(), dt.getMonth());
+      months.push({
+        label: MONTHS[dt.getMonth()].slice(0, 3),
+        full: `${MONTHS[dt.getMonth()]} ${dt.getFullYear()}`,
+        value: hasRows ? tt.out : null,
+        key: k,
+        partial: counted > 0 && counted < full,
+      });
     }
 
     els.view.innerHTML = `${head}
       <div class="money-grid">
         <section class="card">
           <div class="card-head-row"><h3 class="card-title">In and out this month</h3><span class="card-count">${label}</span></div>
+          <p class="chart-sub">Money in, bills, expenses and what is left, for ${esc(label)}.</p>
           ${moneyBars([
             { label: 'In', value: t.income, color: 'var(--dot-8)' },
             { label: 'Bills', value: t.bills, color: 'var(--dot-2)' },
             { label: 'Expenses', value: t.expenses, color: 'var(--dot-1)' },
             { label: 'Out', value: t.out, color: 'var(--dot-9)' },
-            { label: 'Left', value: Math.max(0, t.left), color: 'var(--dot-3)' },
+            { label: 'Left', value: t.left, color: 'var(--dot-3)' },
           ])}
           <p class="money-note">${t.left < 0 ? `You are ${money(Math.abs(t.left))} over this month.` : `${money(t.left)} left of ${money(t.income)}.`}</p>
         </section>
         <section class="card">
-          <div class="card-head-row"><h3 class="card-title">Where the money went</h3><span class="card-count">${money(t.out)}</span></div>
-          ${byCat.length ? moneyBars(byCat) : '<p class="empty-hint">Nothing spent yet this month. Add expenses on the List tab and they appear here.</p>'}
+          <div class="card-head-row"><h3 class="card-title">Where the money went</h3><span class="card-count">${money(t.out)} spent in total this month</span></div>
+          <p class="chart-sub">What you spent this month, one bar per bill or expense category, longest first.</p>
+          ${byCat.length ? moneyBars(byCat, { measure: 'amount in rupees' }) : '<p class="empty-hint">Nothing spent yet this month. Add expenses on the List tab and they appear here.</p>'}
         </section>
         <section class="card money-wide">
-          <div class="card-head-row"><h3 class="card-title">Total spend, last six months</h3><span class="card-count">${money(months.reduce((t, x) => t + x.value, 0))} in six months</span></div>
-          ${months.some((x) => x.value > 0) ? moneyLine(months) : '<p class="empty-hint">No spending recorded yet. The line appears once a month has entries.</p>'}
+          <div class="card-head-row"><h3 class="card-title">Total spend, last six months</h3><span class="card-count">${money(months.reduce((t, x) => t + (x.value || 0), 0))} spent across those months</span></div>
+          ${months.some((x) => x.value != null) ? moneyLine(months, { sub: `What you spent in each of the last six months, ${months[0].full} to ${months[months.length - 1].full}. Months with nothing recorded are gaps.` }) : '<p class="empty-hint">No spending recorded yet. The line appears once a month has entries.</p>'}
         </section>
       </div>`;
     relaxSpelling(els.view);
@@ -2721,7 +2868,7 @@ function habitLineChart(habitList, y, m) {
   if (!habitList.length) return emptyChart('No habits yet. Add one on the Habits tab and the lines appear here.');
   const days = daysInMonth(y, m);
   const key = `${y}-${pad(m + 1)}`;
-  const W = 640, H = 248, L = 44, R = 46, T = 14, B = 44;
+  const W = chartWidth(true), H = 236, T = 14, B = 42;
   const series = habitList.map((h, i) => {
     let kept = 0;
     const pts = [];
@@ -2732,10 +2879,15 @@ function habitLineChart(habitList, y, m) {
     return { name: h.name, color: habitInk(h, i), pts, total: kept };
   }).sort((a, b) => a.total - b.total);
   const top = Math.max(1, ...series.map((sr) => sr.total));
+  const st = niceStep(top);
+  const yTop = Math.ceil(top / st) * st;
+  const ticks = [];
+  for (let v = 0; v <= yTop; v += st) ticks.push(v);
+  const L = Math.max(34, 12 + Math.max(...ticks.map((v) => String(v).length)) * 5.8);
+  const R = 34;
   const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
-  const py = (v) => T + (1 - v / top) * (H - T - B);
-  const gridVals = [0, Math.round(top / 2), top];
-  const grid = gridVals.map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}</text>`).join('');
+  const py = (v) => T + (1 - v / yTop) * (H - T - B);
+  const grid = ticks.map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}</text>`).join('');
   const shapes = series.map((sr) => {
     const line = sr.pts.map((p, i) => `${i ? 'L' : 'M'}${px(p.d).toFixed(1)},${py(p.v).toFixed(1)}`).join(' ');
     const last = sr.pts[sr.pts.length - 1];
@@ -2744,17 +2896,13 @@ function habitLineChart(habitList, y, m) {
       ${dots}
       <text x="${(W - R + 6).toFixed(1)}" y="${(py(last.v) + 3.5).toFixed(1)}" class="end-label" style="fill:${sr.color}">${last.v}</text>`;
   }).join('');
-  const step = window.innerWidth < 720 ? 5 : 2;
-  const xLabels = [];
-  for (let d = 1; d <= days; d += 1) {
-    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${d}</text>`);
-  }
+  const xLabels = dayTicks(days, W).map((d) => `<text x="${px(d).toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${d}</text>`).join('');
   const legend = series.map((sr) => `<span class="legend-item"><i style="background:${sr.color}"></i>${esc(sr.name)} <b>${sr.total}</b></span>`).join('');
   const readout = esc(JSON.stringify(series.map((sr) => ({ n: sr.name, vs: sr.pts.map((p) => String(p.v)) }))));
   return `<p class="chart-sub">Days you kept each habit, counted up day by day through ${MONTHS[m]} ${y}.</p>
   <div class="habit-lines-wrap">
-    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" data-readout="${readout}" data-days="${days}" data-pad="${L},${R}" role="img" aria-label="Days kept so far this month, one line per habit">${grid}${shapes}${xLabels.join('')}</svg>
-    <p class="chart-axis">Up: days kept so far this month. Along the bottom: day of the month.</p>
+    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" data-readout="${readout}" data-days="${days}" data-pad="${L},${R}" role="img" aria-label="Days kept so far this month, one line per habit">${grid}${shapes}${xLabels}</svg>
+    <p class="chart-axis">Up: days kept so far this month. Along the bottom: day of the month. Each line across is ${st} day${st === 1 ? '' : 's'}.</p>
     <p class="chart-readout" hidden></p>
     <div class="legend">${legend}</div>
   </div>`;
@@ -2766,18 +2914,29 @@ function habitLineChart(habitList, y, m) {
 function progressLineChart(cfg) {
   const days = cfg.days;
   const series = cfg.series;
-  // Room at the top for the name of the up-the-side axis, and at the bottom for
-  // the day numbers plus the name of the along-the-bottom one.
-  const W = 640, H = 248, L = 44, R = 46, T = 14, B = 44;
+  const W = chartWidth(false), H = 236, T = 14, B = 42;
   const values = [];
   series.forEach((sr) => sr.pts.forEach((v) => { if (v != null) values.push(v); }));
-  const yTop = Math.max(1, cfg.yTop || Math.max(1, ...values));
-  const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
-  const py = (v) => T + (1 - v / yTop) * (H - T - B);
-  const ticks = cfg.ticks || [0, Math.round(yTop / 2), yTop];
+  let yTop = Math.max(1, cfg.yTop || Math.max(1, ...values));
+  let ticks;
+  let stepNote = '';
+  if (cfg.integer) {
+    const st = niceStep(yTop);
+    yTop = Math.ceil(yTop / st) * st;
+    ticks = [];
+    for (let v = 0; v <= yTop; v += st) ticks.push(v);
+    stepNote = ` Each line across is ${st} ${cfg.unitWord || ''}.`;
+  } else {
+    ticks = cfg.ticks || [0, Math.round(yTop / 2), yTop];
+  }
   const unit = cfg.unit || '';
   const tickLabel = cfg.tickLabel || ((v) => `${v}${unit}`);
-  const grid = ticks.map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${esc(String(tickLabel(v)))}</text>`).join('');
+  const tickTexts = ticks.map((v) => String(tickLabel(v)));
+  const L = Math.max(34, 12 + Math.max(...tickTexts.map((t) => t.length)) * 5.8);
+  const R = 34;
+  const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
+  const py = (v) => T + (1 - v / yTop) * (H - T - B);
+  const grid = ticks.map((v, i) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${esc(tickTexts[i])}</text>`).join('');
   const lines = series.map((sr) => {
     let d = '';
     let pen = false;
@@ -2792,14 +2951,8 @@ function progressLineChart(cfg) {
     const end = lastIdx >= 0 ? `<text x="${(W - R + 6).toFixed(1)}" y="${(py(sr.pts[lastIdx]) + 3.5).toFixed(1)}" class="end-label" style="fill:${sr.color}">${esc(String(cfg.valueLabel ? cfg.valueLabel(sr.pts[lastIdx]) : `${sr.pts[lastIdx]}${unit}`))}</text>` : '';
     return `<path d="${d}" fill="none" style="stroke:${sr.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />${dots}${end}`;
   }).join('');
-  const step = window.innerWidth < 720 ? 5 : 2;
-  const xLabels = [];
-  for (let d = 1; d <= days; d += 1) {
-    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${d}</text>`);
-  }
-  // The axis names sit in the page text under the chart, not inside it: a chart
-  // squeezed into half a card would shrink that lettering to a smudge.
-  const axes = cfg.axes ? `<p class="chart-axis">${esc(cfg.axes)}</p>` : '';
+  const xLabels = dayTicks(days, W).map((d) => `<text x="${px(d).toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${d}</text>`).join('');
+  const axes = cfg.axes ? `<p class="chart-axis">${esc(cfg.axes + stepNote)}</p>` : '';
   const legend = cfg.legend === false ? '' : `<div class="legend">${series.map((sr) => `<span class="legend-item"><i style="background:${sr.color}"></i>${esc(sr.name)}${sr.total != null ? ` <b>${esc(String(sr.total))}</b>` : ''}</span>`).join('')}</div>`;
   const readout = esc(JSON.stringify(series.map((sr) => ({
     n: sr.name,
@@ -2807,7 +2960,7 @@ function progressLineChart(cfg) {
   }))));
   return `<p class="chart-sub">${esc(cfg.sub || '')}</p>
   <div class="habit-lines-wrap">
-    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" data-readout="${readout}" data-days="${days}" data-pad="${L},${R}" role="img" aria-label="${esc(cfg.label || 'Progress chart')}">${grid}${lines}${xLabels.join('')}</svg>
+    <svg viewBox="0 0 ${W} ${H}" class="habit-lines" data-readout="${readout}" data-days="${days}" data-pad="${L},${R}" role="img" aria-label="${esc(cfg.label || 'Progress chart')}">${grid}${lines}${xLabels}</svg>
     ${axes}
     <p class="chart-readout" hidden></p>
     ${legend}
@@ -2882,6 +3035,13 @@ function progressMonthSeries(y, m) {
       pts.push({ d, pct: rec.pct, label: `${label}: ${rec.done} of ${rec.total} things (${rec.pct}%)` });
       planned += 1;
       if (rec.src === 'derived') derived += 1;
+    } else if (rec && rec.hDone > 0 && rec.hTotal > 0) {
+      // No three things written, but habits kept: that is a real day, drawn as
+      // its own square rather than the hollow ring that means nothing planned.
+      const hpct = Math.round((rec.hDone / rec.hTotal) * 100);
+      pts.push({ d, pct: hpct, habitOnly: true, label: `${label}: ${rec.hDone} of ${rec.hTotal} habits kept, nothing written in three things (${hpct}%)` });
+      planned += 1;
+      if (rec.src === 'derived') derived += 1;
     } else if (k > today) {
       pts.push({ d, pct: null, future: true, label: `${label}: still to come` });
     } else {
@@ -2909,12 +3069,17 @@ function progressMonthSeries(y, m) {
 // a day where nothing was done: that one is a dot on the line.
 function progressScatter(cfg) {
   const days = cfg.days;
-  const W = 640, H = 248, L = 44, R = 56, T = 14, B = 44;
+  const W = chartWidth(true), H = 236, L = 44, R = 44, T = 14, B = 42;
   const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
   const py = (v) => T + (1 - v / 100) * (H - T - B);
   const grid = [0, 25, 50, 75, 100].map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}%</text>`).join('');
   const marks = cfg.pts.map((p) => {
     const x = px(p.d).toFixed(1);
+    if (p.pct != null && p.habitOnly) {
+      // A day she kept habits but wrote no three things is not an empty day.
+      const side = 6;
+      return `<rect x="${(px(p.d) - side / 2).toFixed(1)}" y="${(py(p.pct) - side / 2).toFixed(1)}" width="${side}" height="${side}" rx="1" style="fill:var(--sage)" fill-opacity="0.9"><title>${esc(p.label)}</title></rect>`;
+    }
     if (p.pct != null) {
       return `<circle cx="${x}" cy="${py(p.pct).toFixed(1)}" r="3.2" style="fill:var(--accent)" fill-opacity="0.85"><title>${esc(p.label)}</title></circle>`;
     }
@@ -2922,17 +3087,14 @@ function progressScatter(cfg) {
     return `<circle cx="${x}" cy="${(py(0) - 7).toFixed(1)}" r="2.6" fill="none" stroke="currentColor" stroke-opacity="0.3" stroke-width="1.1"><title>${esc(p.label)}</title></circle>`;
   }).join('');
   const avgLine = cfg.avg == null ? '' : `<line x1="${L}" y1="${py(cfg.avg).toFixed(1)}" x2="${W - R}" y2="${py(cfg.avg).toFixed(1)}" stroke="currentColor" stroke-opacity="0.34" stroke-dasharray="4 4" /><text x="${(W - R + 6).toFixed(1)}" y="${(py(cfg.avg) + 3.5).toFixed(1)}" class="avg-label">avg ${cfg.avg}%</text>`;
-  const step = window.innerWidth < 720 ? 5 : 2;
-  const xLabels = [];
-  for (let d = 1; d <= days; d += 1) {
-    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${d}</text>`);
-  }
+  const xLabels = dayTicks(days, W).map((d) => `<text x="${px(d).toFixed(1)}" y="${(H - B + 16).toFixed(1)}" class="axis" text-anchor="middle">${d}</text>`).join('');
   return `<p class="chart-sub">${esc(cfg.sub || '')}</p>
   <div class="habit-lines-wrap">
-    <svg viewBox="0 0 ${W} ${H}" class="progress-scatter" role="img" aria-label="${esc(cfg.label || 'How much of each day got done')}">${grid}${avgLine}${marks}${xLabels.join('')}</svg>
+    <svg viewBox="0 0 ${W} ${H}" class="progress-scatter" role="img" aria-label="${esc(cfg.label || 'How much of each day got done')}">${grid}${avgLine}${marks}${xLabels}</svg>
     <p class="chart-axis">Up: share of that day's things you ticked, 0% to 100%. Along the bottom: day of the month.</p>
     <div class="legend">
       <span class="legend-item"><i style="background:var(--accent)"></i>things done that day</span>
+      <span class="legend-item"><i style="background:var(--sage)"></i>habits kept, no three things written</span>
       <span class="legend-item"><i class="ring"></i>nothing planned</span>
     </div>
   </div>`;
@@ -2949,7 +3111,8 @@ function renderProgress() {
     ? progressLineChart({
       days: monthDays.length,
       series: [{ name: 'Mood', color: 'var(--accent)', pts: moodPts }],
-      ticks: [1, 3, 5],
+      yTop: 5,
+      ticks: [1, 2, 3, 4, 5],
       tickLabel: (v) => MOOD_WORD[v],
       valueLabel: (v) => MOOD_WORD[v],
       legend: false,
@@ -2960,7 +3123,8 @@ function renderProgress() {
     : emptyChart('No mood recorded yet. Pick a mood on a day page and this fills in.');
 
   const habitList = state.doc.habits || [];
-  const habitBody = habitLineChart(chartHabits(), year, monthIndex);
+  const drawnHabits = chartHabits();
+  const habitBody = habitLineChart(drawnHabits, year, monthIndex);
 
   const writtenDays = monthDays.filter((dt) => {
     const day = dayEntry(dt);
@@ -2976,8 +3140,10 @@ function renderProgress() {
     ? progressLineChart({
       days: monthDays.length,
       series: [{ name: 'Days written', color: 'var(--sage)', pts: journalPts, total: writtenDays }],
+      integer: true,
+      unitWord: 'days',
       sub: `Days with a journal entry, counted up day by day through ${MONTHS[monthIndex]} ${year}.`,
-      axes: 'Up: days written so far this month. Along the bottom: day of the month.',
+      axes: 'Up: days written so far this month, a count of days. Along the bottom: day of the month.',
       label: 'Days written through the month',
     })
     : emptyChart('No entries yet. Write on a day page and this fills in.');
@@ -2991,8 +3157,10 @@ function renderProgress() {
     ? progressLineChart({
       days: monthDays.length,
       series: [{ name: 'Things done', color: 'var(--accent)', pts: tasksPts, total: tRun }],
+      integer: true,
+      unitWord: 'things',
       sub: `Things you ticked off, counted up day by day through ${MONTHS[monthIndex]} ${year}.`,
-      axes: 'Up: things ticked off so far this month. Along the bottom: day of the month.',
+      axes: 'Up: things ticked off so far this month, a count. Along the bottom: day of the month.',
       label: 'Things finished through the month',
     })
     : emptyChart('Nothing ticked off yet. The three-things checklist on a day page feeds this.');
@@ -3022,7 +3190,7 @@ function renderProgress() {
       ${sectionCard('Mood', moodBody, monthRecorded ? `${monthRecorded} of ${monthDays.length} days ${monthRecorded === 1 ? 'has' : 'have'} a mood` : '')}
       ${sectionCard('Journal', journalBody, writtenDays ? `${writtenDays} of ${monthDays.length} days written` : '')}
       ${sectionCard('Tasks finished', tasksBody, tRun ? `${tRun} thing${tRun === 1 ? '' : 's'} ticked off` : '')}
-      <div class="progress-wide">${sectionCard('Habits through the month', habitBody, habitList.length ? `${habitList.length} habit${habitList.length === 1 ? '' : 's'} tracked` : '')}</div>
+      <div class="progress-wide">${sectionCard('Habits through the month', habitBody, drawnHabits.length ? `${drawnHabits.length} habit${drawnHabits.length === 1 ? '' : 's'} drawn, kept days counted up` : '')}</div>
     </div>`;
 }
 
@@ -3221,7 +3389,10 @@ function refreshDayCounts(dateKey) {
   const day = state.doc && state.doc.days && state.doc.days[dateKey];
   if (!day) return;
   const three = document.querySelector(`[data-three-count="${dateKey}"]`);
-  if (three) three.textContent = `${day.top.filter((t) => t.done).length} of ${day.top.length}`;
+  if (three) {
+    const written = day.top.filter((t) => String(t.text || '').trim());
+    three.textContent = `${written.filter((t) => t.done).length} of ${written.length}`;
+  }
   const counter = document.querySelector(`[data-habit-count="${dateKey}"]`);
   if (counter) {
     const list = habits();
@@ -3247,7 +3418,13 @@ function toggleHabit(habitId, dateKey) {
   });
 
   const countEl = document.querySelector(`[data-count="${habitId}"]`);
-  if (countEl) countEl.textContent = String(Object.keys(habit.checks).length);
+  if (countEl) {
+    // The number at the end of the row belongs to the month on screen, not to
+    // the habit's whole life: ticking used to write the lifetime count and only
+    // correct itself on the next redraw.
+    const monthKey = String(dateKey).slice(0, 7);
+    countEl.textContent = String(Object.keys(habit.checks).filter((k) => habit.checks[k] && k.indexOf(monthKey) === 0).length);
+  }
   refreshDayCounts(dateKey);
 }
 
@@ -3256,7 +3433,7 @@ function addToList(path, value) {
   if (!Array.isArray(list)) return;
   if (path.endsWith('.goals')) list.push({ text: value, done: false });
   else if (path === 'habits') {
-    list.push({ id: newId(), name: value, checks: {}, color: nextHabitColor() });
+    list.push({ id: newId(), name: value, checks: {}, color: nextHabitColor(), since: todayKey() });
     recordProgress(dkey(state.cursor));
   }
 }
