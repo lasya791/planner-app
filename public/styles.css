@@ -1661,6 +1661,11 @@ textarea.is-scrollable.is-scrolled {
 /* ---- progress: one line per habit across the month --------------------- */
 .progress-wide { grid-column: 1 / -1; }
 .habit-lines { width: 100%; height: auto; color: var(--ink); }
+/* The daily scatter on Progress: same paper and ink as the other charts */
+.progress-scatter { width: 100%; height: auto; color: var(--ink); }
+.progress-scatter .axis { font-size: 9px; fill: var(--muted); }
+.progress-scatter .avg-label { font-size: 10.5px; font-weight: 650; fill: var(--muted); }
+.legend-item i.ring { background: transparent; border: 1px solid currentColor; border-radius: 50%; opacity: 0.55; }
 .habit-lines .axis { font-size: 9px; fill: var(--muted); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--soft); }
@@ -2181,6 +2186,34 @@ textarea { caret-color: var(--accent); }
   background: var(--accent);
   border-color: var(--accent);
 }
+/* A habit tick wears the habit's own ink, so the box, the dot beside the name
+   and the row in the grid are all the same colour. */
+.habit-row input[type="checkbox"]:checked {
+  background: var(--dot, var(--accent));
+  border-color: var(--dot, var(--accent));
+}
+/* On the dark paper a brown edge on a brown box disappears, so the empty box
+   is outlined in the light ink and the ticked one keeps a light edge. */
+[data-theme="dark"] .goal input[type="checkbox"],
+[data-theme="dark"] .three-row input[type="checkbox"],
+[data-theme="dark"] .tpl-row input[type="checkbox"],
+[data-theme="dark"] .habit-row input[type="checkbox"] {
+  border-color: rgba(244, 233, 220, 0.45);
+  background: #1c150f;
+}
+/* The empty-box rule above carries the same weight as the ticked one, so every
+   ticked box is stated again here for the dark theme: without this a ticked box
+   reads as an empty one, which is exactly how it looked to her. */
+[data-theme="dark"] .goal input[type="checkbox"]:checked,
+[data-theme="dark"] .three-row input[type="checkbox"]:checked,
+[data-theme="dark"] .tpl-row input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: rgba(255, 246, 232, 0.55);
+}
+[data-theme="dark"] .habit-row input[type="checkbox"]:checked {
+  background: var(--dot, var(--accent));
+  border-color: rgba(255, 246, 232, 0.72);
+}
 .goal input[type="checkbox"]:checked::after,
 .three-row input[type="checkbox"]:checked::after,
 .tpl-row input[type="checkbox"]:checked::after,
@@ -2188,8 +2221,8 @@ textarea { caret-color: var(--accent); }
   content: "";
   width: 9px;
   height: 5px;
-  border-left: 2px solid #fdf3e6;
-  border-bottom: 2px solid #fdf3e6;
+  border-left: 2px solid var(--tick, #fdf3e6);
+  border-bottom: 2px solid var(--tick, #fdf3e6);
   transform: rotate(-45deg) translate(0, -1px);
 }
 
@@ -2642,23 +2675,65 @@ body {
   pointer-events: none;
 }
 
-/* ---- habit ink, shown strongly enough to tell one row from another ------ */
+/* ---- habit ink, and a done day you can tell from an undone one ---------- */
+/* A day not done is only an outline in the habit's ink. A day done is filled
+   with that ink and carries a tick, so the two are told apart by shape and by
+   a mark, never by two shades of the same colour: in the dark theme those two
+   shades sat too close to read at all. */
 .hg-row .cell.dot {
-  background: color-mix(in srgb, var(--dot) 55%, var(--card));
-  border-color: color-mix(in srgb, var(--dot) 82%, var(--line));
+  position: relative;
+  background: transparent;
+  /* The outline is pulled toward the paper's opposite tone so every one of the
+     habit inks clears 3:1 against the card, dark ones included. */
+  border: 1px solid color-mix(in srgb, var(--dot) 55%, #6b543c);
 }
 .hg-row .cell.dot:hover,
 .hg-row .cell.dot:active {
-  background: color-mix(in srgb, var(--dot) 68%, var(--card));
+  background: color-mix(in srgb, var(--dot) 20%, transparent);
   border-color: var(--dot);
 }
 .hg-row .cell.dot.on { background: var(--dot); border-color: var(--dot); }
+.hg-row .cell.dot.on::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  width: 4px;
+  height: 7px;
+  border: solid var(--tick, #fdf6ea);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translate(-50%, -50%) rotate(42deg);
+}
+.hg-row .cell.dot.on.weekend { background-image: none; }
 .hg-row .cell.dot.weekend { background-image: linear-gradient(rgba(60, 40, 26, 0.08), rgba(60, 40, 26, 0.08)); }
 .hg-row .cell.dot.on.weekend { background-image: none; }
 [data-theme="dark"] .hg-row .cell.dot {
-  background: color-mix(in srgb, var(--dot) 62%, var(--card));
-  border-color: color-mix(in srgb, var(--dot) 85%, var(--line));
+  background: transparent;
+  border-color: color-mix(in srgb, var(--dot) 55%, #d3c0ad);
 }
+[data-theme="dark"] .hg-row .cell.dot:hover,
+[data-theme="dark"] .hg-row .cell.dot:active {
+  background: color-mix(in srgb, var(--dot) 26%, transparent);
+  border-color: var(--dot);
+}
+[data-theme="dark"] .hg-row .cell.dot.on {
+  background: var(--dot);
+  border-color: color-mix(in srgb, var(--dot) 70%, #f4e9dc);
+  box-shadow: inset 0 0 0 1px rgba(255, 246, 232, 0.18);
+}
+[data-theme="dark"] .hg-row .cell.dot.weekend {
+  background-image: linear-gradient(rgba(244, 233, 220, 0.05), rgba(244, 233, 220, 0.05));
+}
+[data-theme="dark"] .hg-row .cell.dot.on.weekend { background-image: none; }
+
+/* On the dark paper the deeper habit inks sit close to the card, so the bars
+   and lines of the habits graph are lifted there. Same hues, just readable. */
+[data-theme="dark"] .habit-graph .bar-fill {
+  filter: brightness(1.12);
+  box-shadow: inset 0 0 0 1px rgba(255, 246, 232, 0.22);
+}
+[data-theme="dark"] .habit-graph .habit-lines path { filter: brightness(1.1); }
+[data-theme="dark"] .habit-graph .habit-lines circle { filter: brightness(1.1); }
 
 /* the row itself carries the ink, so the colour is obvious even at a glance */
 .hg-row[data-habit-row] { box-shadow: inset 3px 0 0 var(--dot); }

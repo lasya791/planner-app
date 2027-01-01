@@ -190,6 +190,10 @@ function normaliseDoc(doc) {
   if (!d.days || typeof d.days !== 'object') d.days = {};
   if (!Array.isArray(d.habits)) d.habits = [];
   if (!d.weeks || typeof d.weeks !== 'object') d.weeks = {};
+  // One record per day of how much of that day got done. Written as she ticks,
+  // so a past day keeps the number it had instead of being recomputed from
+  // whatever the day looks like today.
+  if (!d.progress || typeof d.progress !== 'object' || Array.isArray(d.progress)) d.progress = {};
   if (typeof d.notes !== 'string') d.notes = '';
   if (!d.finance || typeof d.finance !== 'object') d.finance = {};
   repairFinance(d);
@@ -238,6 +242,21 @@ function ensureDay(key) {
   if (typeof d.evening !== 'string') d.evening = '';
   if (!d.journal.text.trim() && (d.notes || '').trim()) d.journal.text = d.notes;
   return d;
+}
+
+// A tick has to be readable on whatever ink the habit wears: cream on a dark
+// ink, near-black on a light one, whichever wins on contrast.
+function tickInk(ink) {
+  const hex = String(ink || '').replace('#', '');
+  if (hex.length !== 6) return '#fdf6ea';
+  const channel = (i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+  const onCream = 1.05 / (lum + 0.05);
+  const onDark = (lum + 0.05) / 0.05;
+  return onCream >= onDark ? '#fdf6ea' : '#1d1611';
 }
 
 function habits() { return state.doc.habits; }
@@ -814,6 +833,9 @@ function enterApp() {
   els.setup.classList.add('hidden');
   els.app.classList.remove('hidden');
   els.accountEmail.textContent = state.email;
+  // Days that were written before this history existed get their record now,
+  // so the chart has a month to show on the first day.
+  if (backfillProgress()) touch();
   armIdleLock();
   refreshReminders().then(reminderBanner).catch(() => { /* reminders are optional */ });
   if (!location.hash) {
@@ -1687,7 +1709,7 @@ function renderDay() {
     </div>`).join('');
 
   const habitRows = habitList.length
-    ? habitList.map((h, hi) => `<label class="habit-row" data-habit="${h.id}" data-date="${k}" style="--dot:${habitInk(h, hi)}">
+    ? habitList.map((h, hi) => `<label class="habit-row" data-habit="${h.id}" data-date="${k}" style="--dot:${habitInk(h, hi)};--tick:${tickInk(habitInk(h, hi))}">
         <input type="checkbox" data-habit="${h.id}" data-date="${k}" ${h.checks && h.checks[k] ? 'checked' : ''}>
         <i class="hdot" aria-hidden="true"></i>
         <span>${esc(h.name)}</span>
@@ -2033,7 +2055,7 @@ function habitRowsHTML(habitList, y, m, key, total) {
       const dow = new Date(y, m, i + 1).getDay();
       return `<button class="cell dot ${on ? 'on' : ''} ${dow === 0 || dow === 6 ? 'weekend' : ''}" style="--dot:${color}" data-habit="${h.id}" data-date="${k}" aria-label="${esc(h.name)} ${i + 1}"></button>`;
     }).join('');
-    return `<div class="hg-row" data-habit-row="${h.id}" style="--dot:${color}">
+    return `<div class="hg-row" data-habit-row="${h.id}" style="--dot:${color};--tick:${tickInk(color)}">
       <div class="hg-name"><button class="hdot" type="button" data-habit-color="${h.id}" title="Change colour" aria-label="Colour for ${esc(h.name)}"></button><input class="hname hname-edit" type="text" value="${esc(h.name)}" data-habit-name="${h.id}" aria-label="Habit name" title="Click to rename"><button class="del" data-del-habit="${h.id}" title="Remove habit">×</button></div>
       <div class="hg-days">${cells}</div>
       <div class="hg-total" data-count="${h.id}">${done}</div>
@@ -2776,6 +2798,128 @@ function progressLineChart(cfg) {
   </div>`;
 }
 
+/* ------------------------- progress history ------------------------------ */
+/* What a day came to, written down as it happens. The numbers are stored, not
+   recomputed later: a day that ended at 2 of 3 stays 2 of 3 even after the
+   things on it are edited or the habit list changes. Habits are kept in the
+   same record so a habit line can be added later without rebuilding history. */
+
+function progressCountsFor(key) {
+  const day = state.doc && state.doc.days ? state.doc.days[key] : null;
+  const top = day && Array.isArray(day.top) ? day.top : [];
+  const written = top.filter((t) => t && String(t.text || '').trim());
+  const done = written.filter((t) => t && t.done).length;
+  const total = written.length;
+  const list = habits();
+  const hTotal = list.length;
+  const hDone = list.filter((h) => h.checks && h.checks[key]).length;
+  return {
+    done,
+    total,
+    hDone,
+    hTotal,
+    pct: total ? Math.round((done / total) * 100) : null,
+  };
+}
+
+function recordProgress(key) {
+  if (!key || !state.doc || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+  if (!state.doc.progress || typeof state.doc.progress !== 'object') state.doc.progress = {};
+  state.doc.progress[key] = Object.assign(progressCountsFor(key), { at: Date.now(), src: 'live' });
+}
+
+// A day that was written before this history existed is filled in from what is
+// saved on it, and marked so the page can say where the number came from.
+function backfillProgress() {
+  const doc = state.doc;
+  if (!doc) return 0;
+  if (!doc.progress || typeof doc.progress !== 'object' || Array.isArray(doc.progress)) doc.progress = {};
+  const keys = new Set(Object.keys(doc.days || {}));
+  habits().forEach((h) => {
+    const checks = (h && h.checks) || {};
+    Object.keys(checks).forEach((k) => { if (checks[k]) keys.add(k); });
+  });
+  let made = 0;
+  keys.forEach((k) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || doc.progress[k]) return;
+    const c = progressCountsFor(k);
+    if (!c.total && !c.hDone) return;
+    doc.progress[k] = Object.assign(c, { at: Date.now(), src: 'derived' });
+    made += 1;
+  });
+  return made;
+}
+
+function progressMonthSeries(y, m) {
+  const days = daysInMonth(y, m);
+  const key = `${y}-${pad(m + 1)}`;
+  const today = todayKey();
+  const pts = [];
+  let planned = 0;
+  let nothing = 0;
+  let derived = 0;
+  for (let d = 1; d <= days; d += 1) {
+    const k = `${key}-${pad(d)}`;
+    const rec = state.doc.progress ? state.doc.progress[k] : null;
+    const label = `${d} ${MONTHS[m]}`;
+    if (rec && rec.total) {
+      pts.push({ d, pct: rec.pct, label: `${label}: ${rec.done} of ${rec.total} things (${rec.pct}%)` });
+      planned += 1;
+      if (rec.src === 'derived') derived += 1;
+    } else if (k > today) {
+      pts.push({ d, pct: null, future: true, label: `${label}: still to come` });
+    } else {
+      pts.push({ d, pct: null, label: `${label}: nothing planned` });
+      nothing += 1;
+    }
+  }
+  const vals = pts.filter((p) => p.pct != null).map((p) => p.pct);
+  const avg = vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+  return {
+    pts,
+    days,
+    avg,
+    count: vals.length,
+    planned,
+    nothing,
+    derived,
+    best: vals.length ? Math.max(...vals) : null,
+    low: vals.length ? Math.min(...vals) : null,
+  };
+}
+
+// One point per day, the share of that day's things that got done. A hollow
+// ring above the line is a day with nothing planned, which is not the same as
+// a day where nothing was done: that one is a dot on the line.
+function progressScatter(cfg) {
+  const days = cfg.days;
+  const W = 640, H = 240, L = 40, R = 52, T = 16, B = 26;
+  const px = (d) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
+  const py = (v) => T + (1 - v / 100) * (H - T - B);
+  const grid = [0, 25, 50, 75, 100].map((v) => `<line x1="${L}" y1="${py(v).toFixed(1)}" x2="${W - R}" y2="${py(v).toFixed(1)}" stroke="currentColor" stroke-opacity="${v === 0 ? '0.22' : '0.09'}" /><text x="${L - 7}" y="${(py(v) + 3).toFixed(1)}" class="axis" text-anchor="end">${v}%</text>`).join('');
+  const marks = cfg.pts.map((p) => {
+    const x = px(p.d).toFixed(1);
+    if (p.pct != null) {
+      return `<circle cx="${x}" cy="${py(p.pct).toFixed(1)}" r="3.2" style="fill:var(--accent)" fill-opacity="0.85"><title>${esc(p.label)}</title></circle>`;
+    }
+    if (p.future) return '';
+    return `<circle cx="${x}" cy="${(py(0) - 7).toFixed(1)}" r="2.6" fill="none" stroke="currentColor" stroke-opacity="0.3" stroke-width="1.1"><title>${esc(p.label)}</title></circle>`;
+  }).join('');
+  const avgLine = cfg.avg == null ? '' : `<line x1="${L}" y1="${py(cfg.avg).toFixed(1)}" x2="${W - R}" y2="${py(cfg.avg).toFixed(1)}" stroke="currentColor" stroke-opacity="0.34" stroke-dasharray="4 4" /><text x="${(W - R + 6).toFixed(1)}" y="${(py(cfg.avg) + 3.5).toFixed(1)}" class="avg-label">avg ${cfg.avg}%</text>`;
+  const step = window.innerWidth < 720 ? 5 : 2;
+  const xLabels = [];
+  for (let d = 1; d <= days; d += 1) {
+    if (d === 1 || d % step === 0) xLabels.push(`<text x="${px(d).toFixed(1)}" y="${H - 6}" class="axis" text-anchor="middle">${d}</text>`);
+  }
+  return `<div class="habit-lines-wrap">
+    <svg viewBox="0 0 ${W} ${H}" class="progress-scatter" role="img" aria-label="${esc(cfg.label || 'How much of each day got done')}">${grid}${avgLine}${marks}${xLabels.join('')}</svg>
+    <div class="legend">
+      <span class="legend-item"><i style="background:var(--accent)"></i>things done that day</span>
+      <span class="legend-item"><i class="ring"></i>nothing planned</span>
+    </div>
+  </div>`;
+}
+
 function renderProgress() {
   const year = state.cursor.getFullYear();
   const monthIndex = state.cursor.getMonth();
@@ -2829,6 +2973,17 @@ function renderProgress() {
     })
     : emptyChart('Nothing ticked off yet. The three-things checklist on a day page feeds this.');
 
+  const series = progressMonthSeries(year, monthIndex);
+  const scatterBody = series.count
+    ? `${progressScatter({
+      days: series.days,
+      pts: series.pts,
+      avg: series.avg,
+      label: `How much of each day got done in ${MONTHS[monthIndex]} ${year}`,
+    })}
+      <p class="chart-readout">Average ${series.avg}% · best ${series.best}% · lowest ${series.low}% · ${series.planned} day${series.planned === 1 ? '' : 's'} with something planned · ${series.nothing} with nothing planned${series.derived ? ` · ${series.derived} filled in from what was already written` : ''}</p>`
+    : emptyChart('No days to chart yet this month. Tick something off on a day page and each day lands here as a dot.');
+
   els.view.innerHTML = `
     <div class="page-head">
       <div>
@@ -2838,6 +2993,7 @@ function renderProgress() {
       ${periodNav('month', 'Previous month', 'Next month')}
     </div>
     <div class="progress-grid">
+      <div class="progress-wide">${sectionCard('How each day went', scatterBody, series.count ? `${series.count} day${series.count === 1 ? '' : 's'} charted` : '')}</div>
       ${sectionCard('Mood', moodBody, monthRecorded ? `${monthRecorded} day${monthRecorded === 1 ? '' : 's'} recorded` : '')}
       ${sectionCard('Journal', journalBody, writtenDays ? `${writtenDays} day${writtenDays === 1 ? '' : 's'} written` : '')}
       ${sectionCard('Tasks finished', tasksBody, tRun ? `${tRun} done` : '')}
@@ -3005,6 +3161,9 @@ function onInput(e) {
   if (bind) {
     setPath(state.doc, bind, el.type === 'checkbox' ? el.checked : el.value);
     if (bind.startsWith('days.')) ensureDay(bind.split('.')[1]);
+    // A thing only counts once it has words in it, so the day's record follows
+    // the text box as well as the tick.
+    if (/^days\.[^.]+\.[^.]+\.[^.]+\.text$/.test(bind)) recordProgress(bind.split('.')[1]);
     // Changing an expense's category can add or remove the "what was it" box,
     // so the rows are drawn again rather than just the totals.
     if (bind.startsWith('finance.') && bind.endsWith('.category')) { renderMoney(); return; }
@@ -3020,6 +3179,7 @@ function onInput(e) {
     const row = el.closest('.goal, .three-row');
     if (row) row.classList.toggle('done', el.checked);
     if (check.startsWith('days.')) refreshDayCounts(check.split('.')[1]);
+    if (check.startsWith('days.')) recordProgress(check.split('.')[1]);
     touch();
     return;
   }
@@ -3052,6 +3212,7 @@ function toggleHabit(habitId, dateKey) {
   if (!habit.checks) habit.checks = {};
   if (habit.checks[dateKey]) delete habit.checks[dateKey];
   else habit.checks[dateKey] = true;
+  recordProgress(dateKey);
   touch();
 
   const on = Boolean(habit.checks[dateKey]);
@@ -3069,7 +3230,10 @@ function addToList(path, value) {
   const list = getPath(state.doc, path);
   if (!Array.isArray(list)) return;
   if (path.endsWith('.goals')) list.push({ text: value, done: false });
-  else if (path === 'habits') list.push({ id: newId(), name: value, checks: {}, color: nextHabitColor() });
+  else if (path === 'habits') {
+    list.push({ id: newId(), name: value, checks: {}, color: nextHabitColor() });
+    recordProgress(dkey(state.cursor));
+  }
 }
 
 function onClick(e) {
@@ -3151,6 +3315,7 @@ function onClick(e) {
   if (addTop) {
     const d = ensureDay(addTop);
     d.top.push({ text: '', done: false });
+    recordProgress(addTop);
     touch();
     route();
     const next = els.view.querySelector(`textarea[data-bind="days.${addTop}.top.${d.top.length - 1}.text"]`);
@@ -3163,6 +3328,7 @@ function onClick(e) {
     const goalEl = target.closest('.goal');
     const listPath = goalEl && goalEl.getAttribute('data-goal-list');
     deletePath(delPath);
+    if (/^days\.[^.]+\.top\./.test(delPath)) recordProgress(delPath.split('.')[1]);
     touch();
     if (goalEl && listPath && goalEl.parentNode) {
       goalEl.parentNode.removeChild(goalEl);
@@ -3217,6 +3383,7 @@ function onClick(e) {
         list.splice(idx, 1);
         if (!Array.isArray(state.doc.habitsArchived)) state.doc.habitsArchived = [];
         state.doc.habitsArchived.push({ ...gone, archivedAt: Date.now() });
+        recordProgress(dkey(state.cursor));
         touch();
         route();
         showUndo(`"${gone.name}" is off the list. The days you did are kept.`, putBack);
