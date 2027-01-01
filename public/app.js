@@ -682,6 +682,19 @@ function showBanner(text) {
   els.banner.classList.remove('hidden');
 }
 function hideBanner() { els.banner.classList.add('hidden'); }
+function showBannerAction(text, label, action) {
+  els.banner.textContent = '';
+  const span = document.createElement('span');
+  span.textContent = text;
+  els.banner.appendChild(span);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'banner-btn';
+  btn.textContent = label;
+  btn.addEventListener('click', action);
+  els.banner.appendChild(btn);
+  els.banner.classList.remove('hidden');
+}
 
 function cryptoLib() {
   return window.PlannerCrypto;
@@ -711,6 +724,7 @@ function enterApp() {
   els.app.classList.remove('hidden');
   els.accountEmail.textContent = state.email;
   armIdleLock();
+  refreshReminders().then(reminderBanner).catch(() => { /* reminders are optional */ });
   if (!location.hash) {
     location.hash = `#/day/${todayKey()}`;
   } else {
@@ -3447,6 +3461,43 @@ function bindShell() {
   });
 
   document.getElementById('signout').addEventListener('click', signOut);
+  const remindBtn = document.getElementById('remind-btn');
+  if (remindBtn) {
+    remindBtn.addEventListener('click', () => {
+      const action = remindBtn.dataset.action || 'on';
+      if (action === 'open') openReminders();
+      else if (action === 'off') turnOffReminders();
+      else turnOnReminders();
+    });
+  }
+  const remindMaster = document.getElementById('remind-master');
+  if (remindMaster) {
+    remindMaster.addEventListener('click', () => {
+      if (remindMaster.dataset.action === 'off') turnOffReminders();
+      else turnOnReminders();
+    });
+  }
+  const remindAdd = document.getElementById('remind-add');
+  if (remindAdd) {
+    remindAdd.addEventListener('click', () => {
+      const list = (state.push && Array.isArray(state.push.reminders)) ? state.push.reminders : [];
+      if (!list.length || list.length >= 8) return;
+      const last = list[list.length - 1];
+      const hour = Math.min(23, Number(last.hour) + 3);
+      state.push.reminders = list.concat([{ id: 't' + Date.now().toString(36), hour, minute: 0, enabled: true }]);
+      saveReminders();
+    });
+  }
+  const remindClose = document.getElementById('remind-close');
+  if (remindClose) remindClose.addEventListener('click', closeReminders);
+  const remindSheet = document.getElementById('remind-sheet');
+  if (remindSheet) {
+    remindSheet.addEventListener('click', (e) => {
+      if (e.target === remindSheet) closeReminders();
+    });
+  }
+  const installBtn = document.getElementById('install-btn');
+  if (installBtn) installBtn.addEventListener('click', installApp);
   document.getElementById('theme-btn').addEventListener('click', () => {
     applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   });
@@ -3724,6 +3775,341 @@ function bindCrypto() {
   });
 }
 
+/* ------------------------------- reminders -------------------------------- */
+// Reminders are hers to set: a list of times in her timezone, stored on the
+// account. Every one of them says the same fixed line and nothing about her
+// day, so the server never needs to read what she wrote.
+
+const REMINDER_TZ_FALLBACK = 'Asia/Kolkata';
+
+function pushSupported() {
+  return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+}
+
+function registerReminderWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* no reminders here */ });
+}
+
+function keyBytes(base64) {
+  const text = String(base64 || '');
+  const padded = (text + '='.repeat((4 - (text.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(padded);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function browserTz() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || REMINDER_TZ_FALLBACK;
+  } catch (err) {
+    return REMINDER_TZ_FALLBACK;
+  }
+}
+
+async function localSubscription() {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg || !reg.pushManager) return null;
+    return await reg.pushManager.getSubscription();
+  } catch (err) {
+    return null;
+  }
+}
+
+function reminderDate(ms) {
+  if (!ms) return 'this device';
+  try {
+    return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  } catch (err) {
+    return 'this device';
+  }
+}
+
+function clockLabel(reminder) {
+  const hour = Number(reminder.hour);
+  const minute = Number(reminder.minute);
+  const suffix = hour < 12 ? 'am' : 'pm';
+  const twelve = hour % 12 === 0 ? 12 : hour % 12;
+  return `${twelve}:${String(minute).padStart(2, '0')} ${suffix}`;
+}
+
+function timesLabel(list) {
+  const on = (list || []).filter((r) => r.enabled !== false).map(clockLabel);
+  if (!on.length) return 'no times switched on';
+  if (on.length === 1) return on[0];
+  return `${on.slice(0, -1).join(', ')} and ${on[on.length - 1]}`;
+}
+
+function paintReminderSummary() {
+  const note = document.getElementById('remind-note');
+  const btn = document.getElementById('remind-btn');
+  const info = state.push;
+  if (!note || !btn) return;
+  if (!info) {
+    note.textContent = 'Could not check reminders just now.';
+    btn.classList.add('hidden');
+    return;
+  }
+  if (!info.ready) {
+    note.textContent = 'Reminders are not switched on for this planner yet.';
+    btn.classList.add('hidden');
+    return;
+  }
+  if (!pushSupported()) {
+    note.textContent = 'This browser cannot show reminders.';
+    btn.classList.add('hidden');
+    return;
+  }
+  if (('Notification' in window) && Notification.permission === 'denied') {
+    note.textContent = 'Notifications are blocked for this site, so reminders cannot arrive. In Chrome, tap the padlock next to the address, open Permissions, allow Notifications, then reload this page.';
+    btn.classList.add('hidden');
+    return;
+  }
+  if (info.state === 'dead') {
+    note.textContent = `Stopped reaching this device on ${reminderDate(info.deadAt)}.`;
+    btn.textContent = 'Turn them back on';
+    btn.dataset.action = 'on';
+    btn.classList.remove('hidden');
+    return;
+  }
+  if (info.state === 'on') {
+    note.textContent = `On for this device: ${timesLabel(info.reminders)}.`;
+    btn.textContent = 'Change times';
+    btn.dataset.action = 'open';
+    btn.classList.remove('hidden');
+    return;
+  }
+  note.textContent = `Off. ${timesLabel(info.reminders)} when on.`;
+  btn.textContent = 'Turn reminders on';
+  btn.dataset.action = 'on';
+  btn.classList.remove('hidden');
+}
+
+async function refreshReminders() {
+  let info = null;
+  try {
+    info = await api('GET', '/api/push');
+  } catch (err) {
+    info = null;
+  }
+  state.push = info || null;
+  paintReminderSummary();
+  paintReminderSheet();
+}
+
+function paintReminderSheet() {
+  const sheet = document.getElementById('remind-sheet');
+  if (!sheet || sheet.classList.contains('hidden')) return;
+  const info = state.push;
+  const lead = document.getElementById('remind-lead');
+  const list = document.getElementById('remind-list');
+  const addBtn = document.getElementById('remind-add');
+  const master = document.getElementById('remind-master');
+  const foot = document.getElementById('remind-foot');
+  if (!lead || !list || !master || !foot) return;
+
+  const reminders = (info && Array.isArray(info.reminders)) ? info.reminders : [];
+  const tz = (info && info.tz) || REMINDER_TZ_FALLBACK;
+
+  if (!info || !info.ready) {
+    lead.textContent = 'Reminders are not switched on for this planner yet.';
+  } else if (!pushSupported()) {
+    lead.textContent = 'This browser cannot show reminders.';
+  } else if (('Notification' in window) && Notification.permission === 'denied') {
+    lead.textContent = 'Notifications are blocked for this site, so reminders cannot arrive. In Chrome, tap the padlock next to the address, open Permissions, allow Notifications, then reload this page.';
+  } else if (info.state === 'dead') {
+    lead.textContent = `Reminders stopped reaching this device on ${reminderDate(info.deadAt)}. Turn them back on below.`;
+  } else if (info.state === 'on') {
+    lead.textContent = `On for this device. Times are in ${tz}.`;
+  } else {
+    lead.textContent = `Off on this device. These times are saved and ready: times are in ${tz}.`;
+  }
+
+  list.textContent = '';
+  reminders.forEach((reminder) => {
+    const row = document.createElement('div');
+    row.className = 'remind-row' + (reminder.enabled === false ? ' is-off' : '');
+    row.dataset.id = reminder.id;
+
+    const input = document.createElement('input');
+    input.type = 'time';
+    input.className = 'remind-time';
+    input.value = `${String(reminder.hour).padStart(2, '0')}:${String(reminder.minute).padStart(2, '0')}`;
+    input.setAttribute('aria-label', 'Reminder time');
+    input.addEventListener('change', () => {
+      const bits = String(input.value || '').split(':');
+      if (bits.length !== 2) return;
+      reminder.hour = Number(bits[0]);
+      reminder.minute = Number(bits[1]);
+      saveReminders();
+    });
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'ghost remind-toggle';
+    toggle.textContent = reminder.enabled === false ? 'Off' : 'On';
+    toggle.setAttribute('aria-label', reminder.enabled === false ? 'Switch this reminder on' : 'Switch this reminder off');
+    toggle.addEventListener('click', () => {
+      reminder.enabled = reminder.enabled === false;
+      saveReminders();
+    });
+
+    row.appendChild(input);
+    row.appendChild(toggle);
+    if (reminders.length > 1) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'del remind-del';
+      del.textContent = '×';
+      del.setAttribute('aria-label', 'Remove this reminder');
+      del.addEventListener('click', () => {
+        state.push.reminders = reminders.filter((r) => r.id !== reminder.id);
+        saveReminders();
+      });
+      row.appendChild(del);
+    }
+    list.appendChild(row);
+  });
+
+  if (addBtn) {
+    const full = reminders.length >= 8;
+    addBtn.classList.toggle('hidden', full);
+    addBtn.textContent = 'Add a time';
+  }
+
+  if (info && info.state === 'on') {
+    master.textContent = 'Turn reminders off on this device';
+    master.dataset.action = 'off';
+  } else if (info && info.state === 'dead') {
+    master.textContent = 'Turn them back on';
+    master.dataset.action = 'on';
+  } else {
+    master.textContent = 'Turn reminders on';
+    master.dataset.action = 'on';
+  }
+
+  const sentLine = (info && info.lastOkAt)
+    ? `Last reminder sent ${reminderDate(info.lastOkAt)}.`
+    : 'No reminder has been sent yet.';
+  foot.textContent = `Each reminder says one line, "Your planner is waiting." Nothing from your pages is sent. ${sentLine}`;
+}
+
+async function saveReminders() {
+  const list = (state.push && Array.isArray(state.push.reminders)) ? state.push.reminders : [];
+  if (!list.length) return;
+  try {
+    const saved = await api('POST', '/api/push/reminders', {
+      reminders: list.map((r) => ({ id: r.id, hour: r.hour, minute: r.minute, enabled: r.enabled !== false })),
+      tz: browserTz(),
+    });
+    if (state.push) {
+      state.push.reminders = saved.reminders;
+      state.push.tz = saved.tz;
+    }
+  } catch (err) {
+    showBanner('Those times could not be saved. ' + ((err && err.message) || 'Try again in a moment.'));
+  }
+  paintReminderSummary();
+  paintReminderSheet();
+}
+
+async function openReminders() {
+  const sheet = document.getElementById('remind-sheet');
+  if (!sheet) return;
+  els.accountMenu.classList.add('hidden');
+  els.accountBtn.setAttribute('aria-expanded', 'false');
+  sheet.classList.remove('hidden');
+  await refreshReminders();
+}
+
+function closeReminders() {
+  const sheet = document.getElementById('remind-sheet');
+  if (sheet) sheet.classList.add('hidden');
+}
+
+async function turnOnReminders() {
+  if (!pushSupported()) return;
+  const master = document.getElementById('remind-master');
+  if (master) master.disabled = true;
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') return;
+    const key = state.push && state.push.publicKey;
+    if (!key) throw new Error('Reminders are not switched on for this planner yet.');
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+    }
+    const saved = await api('POST', '/api/push/subscribe', { subscription: sub.toJSON(), tz: browserTz() });
+    if (state.push) {
+      state.push.state = saved.state;
+      state.push.reminders = saved.reminders;
+      state.push.tz = saved.tz;
+      state.push.deadAt = null;
+    }
+    hideBanner();
+  } catch (err) {
+    showBanner('Reminders could not be turned on. ' + ((err && err.message) || 'Try again in a moment.'));
+  } finally {
+    if (master) master.disabled = false;
+    await refreshReminders();
+  }
+}
+
+async function turnOffReminders() {
+  const master = document.getElementById('remind-master');
+  if (master) master.disabled = true;
+  try {
+    const sub = await localSubscription();
+    if (sub) await sub.unsubscribe();
+    const saved = await api('POST', '/api/push/unsubscribe');
+    if (state.push) {
+      state.push.state = saved.state;
+      state.push.reminders = saved.reminders;
+    }
+    hideBanner();
+  } catch (err) {
+    showBanner('Reminders could not be turned off. Try again in a moment.');
+  } finally {
+    if (master) master.disabled = false;
+    await refreshReminders();
+  }
+}
+
+// A reminder that stopped arriving must never look like one that is still on.
+function reminderBanner() {
+  if (!state.push || state.push.state !== 'dead') return;
+  showBannerAction(
+    `Reminders stopped reaching this device on ${reminderDate(state.push.deadAt)}.`,
+    'Turn them back on',
+    turnOnReminders
+  );
+}
+
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  const btn = document.getElementById('install-btn');
+  if (btn) btn.classList.remove('hidden');
+});
+
+async function installApp() {
+  const btn = document.getElementById('install-btn');
+  if (!installPrompt) {
+    if (btn) btn.classList.add('hidden');
+    return;
+  }
+  installPrompt.prompt();
+  try { await installPrompt.userChoice; } catch (err) { /* dismissed */ }
+  installPrompt = null;
+  if (btn) btn.classList.add('hidden');
+}
+
 async function boot() {
   initTheme();
   // Before anyone is signed in there is no cursor yet, so the cover shows the
@@ -3741,6 +4127,7 @@ async function boot() {
     }
   } catch (err) { /* older server, leave both tabs */ }
   bindShell();
+  registerReminderWorker();
   try {
     const me = await api('GET', '/api/me');
     state.email = me.email;

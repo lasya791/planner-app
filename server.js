@@ -414,6 +414,340 @@ app.put('/api/doc', requireUser, async (req, res) => {
   }
 });
 
+/* -------------------------------- reminders ------------------------------- */
+// A reminder is a Web Push message that says one fixed line: open the planner.
+// The server keeps a push subscription (an endpoint URL and two keys), the
+// times she picked and her timezone, and nothing else, so it never needs to
+// read a single word she wrote.
+
+const webpush = require('web-push');
+
+const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'https://planner-neg9.onrender.com';
+const PUSH_TICK_KEY = process.env.PUSH_TICK_KEY || '';
+const PUSH_WORKER_URL = process.env.PUSH_WORKER_URL || '';
+const PUSH_READY = !!(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
+if (PUSH_READY) {
+  webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+}
+
+const PUSH_TITLE = 'Your planner is waiting.';
+const PUSH_BODY = "Tap to open today's page.";
+const DEFAULT_TZ = 'Asia/Kolkata';
+const MAX_REMINDERS = 8;
+// A reminder fires once for its day if a check lands inside this window after
+// its time. The window is wide on purpose: the outside scheduler can be late,
+// and a wide window plus the once-a-day record below still sends it only once.
+const DUE_WINDOW_MIN = 60;
+const DEFAULT_REMINDERS = [
+  { id: 'morning', hour: 4, minute: 0, enabled: true },
+  { id: 'evening', hour: 21, minute: 0, enabled: true },
+];
+
+function pushPath(userId) {
+  return `push/${userId}.json`;
+}
+
+function cleanTz(value) {
+  const tz = String(value || '').trim();
+  if (!tz || tz.length > 60) return DEFAULT_TZ;
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+    return tz;
+  } catch (err) {
+    return DEFAULT_TZ;
+  }
+}
+
+// What the clock in her timezone says right now: her date and minutes past
+// midnight. Every due check is done in her clock, never the server's.
+function localClock(tz, when) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(when).reduce((acc, part) => {
+    acc[part.type] = part.value;
+    return acc;
+  }, {});
+  const hour = parts.hour === '24' ? '00' : parts.hour;
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    minutes: Number(hour) * 60 + Number(parts.minute),
+  };
+}
+
+function dayBefore(dateStr) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d) - 86400000);
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
+}
+
+function cleanReminders(list) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const out = [];
+  const seen = new Set();
+  for (const raw of list.slice(0, MAX_REMINDERS)) {
+    if (!raw || typeof raw !== 'object') return null;
+    const hour = Number(raw.hour);
+    const minute = Number(raw.minute);
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+    if (!Number.isInteger(minute) || minute < 0 || minute > 59) return null;
+    let id = String(raw.id || '').replace(/[^a-z0-9]/gi, '').slice(0, 20);
+    if (!id || seen.has(id)) id = crypto.randomBytes(4).toString('hex');
+    seen.add(id);
+    out.push({ id, hour, minute, enabled: raw.enabled !== false });
+  }
+  return out;
+}
+
+function validSubscription(sub) {
+  if (!sub || typeof sub !== 'object') return false;
+  const endpoint = String(sub.endpoint || '');
+  const okEndpoint = /^https:\/\/[^\s]{10,}$/.test(endpoint)
+    || (process.env.NODE_ENV !== 'production' && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(endpoint));
+  if (!okEndpoint || endpoint.length > 1500) return false;
+  const keys = sub.keys;
+  if (!keys || typeof keys !== 'object') return false;
+  if (!/^[A-Za-z0-9_\-+/=]{40,300}$/.test(String(keys.p256dh || ''))) return false;
+  if (!/^[A-Za-z0-9_\-+/=]{8,100}$/.test(String(keys.auth || ''))) return false;
+  return true;
+}
+
+function pushKeyMatches(header) {
+  if (!PUSH_TICK_KEY) return false;
+  const given = Buffer.from(String(header || ''));
+  const want = Buffer.from(PUSH_TICK_KEY);
+  return given.length === want.length && crypto.timingSafeEqual(given, want);
+}
+
+// The outside scheduler keeps a day of times in its own cache so it can stay
+// quiet and let this service sleep. A changed time must reach it now, not
+// tomorrow, so tell it to pull the schedule again.
+function notifyScheduler() {
+  if (!PUSH_WORKER_URL) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  fetch(PUSH_WORKER_URL, { method: 'POST', headers: { 'x-push-key': PUSH_TICK_KEY }, signal: controller.signal })
+    .catch((err) => console.error('scheduler notify failed', err && err.message))
+    .finally(() => clearTimeout(timer));
+}
+
+async function pushRecord(userId) {
+  try {
+    return await store.getJSON(pushPath(userId));
+  } catch (err) {
+    return null;
+  }
+}
+
+function pushState(record) {
+  if (!record || !record.sub) return 'off';
+  return record.dead ? 'dead' : 'on';
+}
+
+function reminderList(record) {
+  if (!record || !Array.isArray(record.reminders) || !record.reminders.length) {
+    return DEFAULT_REMINDERS.map((r) => ({ ...r }));
+  }
+  return record.reminders.map((r) => ({ id: r.id, hour: r.hour, minute: r.minute, enabled: r.enabled !== false }));
+}
+
+app.get('/api/push', requireUser, async (req, res) => {
+  try {
+    const record = await pushRecord(req.userId);
+    return res.json({
+      ready: PUSH_READY,
+      publicKey: PUSH_READY ? VAPID_PUBLIC_KEY : null,
+      state: pushState(record),
+      deadAt: record && record.dead ? record.deadAt || null : null,
+      lastOkAt: (record && record.lastOkAt) || null,
+      tz: (record && record.tz) || DEFAULT_TZ,
+      reminders: reminderList(record),
+    });
+  } catch (err) {
+    console.error('read push failed', err && err.message);
+    return res.status(503).json({ error: 'Could not check reminders just now.' });
+  }
+});
+
+app.post('/api/push/subscribe', requireUser, async (req, res) => {
+  if (!PUSH_READY) return res.status(503).json({ error: 'Reminders are not switched on for this planner yet.' });
+  const sub = req.body && req.body.subscription;
+  if (!validSubscription(sub)) return res.status(400).json({ error: 'bad subscription' });
+  const tz = cleanTz(req.body && req.body.tz);
+  try {
+    const now = Date.now();
+    const record = await store.updateJSON(pushPath(req.userId), (draft) => {
+      const next = draft && typeof draft === 'object' ? draft : {};
+      next.sub = { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } };
+      next.tz = tz;
+      next.reminders = reminderList(next);
+      next.sent = (next.sent && typeof next.sent === 'object') ? next.sent : {};
+      next.addedAt = next.addedAt || now;
+      next.dead = false;
+      next.deadAt = null;
+      next.lastError = null;
+      return next;
+    });
+    return res.json({ ok: true, state: pushState(record), tz: record.tz, reminders: reminderList(record) });
+  } catch (err) {
+    console.error('write push failed', err && err.message);
+    return res.status(503).json({ error: 'Could not save the reminder just now.' });
+  }
+});
+
+app.post('/api/push/unsubscribe', requireUser, async (req, res) => {
+  try {
+    const record = await store.updateJSON(pushPath(req.userId), (draft) => {
+      if (!draft || typeof draft !== 'object') return draft;
+      draft.sub = null;
+      draft.dead = false;
+      draft.deadAt = null;
+      return draft;
+    });
+    return res.json({ ok: true, state: pushState(record), reminders: reminderList(record) });
+  } catch (err) {
+    console.error('delete push failed', err && err.message);
+    return res.status(503).json({ error: 'Could not turn reminders off just now.' });
+  }
+});
+
+// The times she picked, stored per account in her timezone. The reply is what
+// is stored, so the app paints the list from this and never from the form.
+app.post('/api/push/reminders', requireUser, async (req, res) => {
+  const reminders = cleanReminders(req.body && req.body.reminders);
+  if (!reminders) return res.status(400).json({ error: 'Those times cannot be saved.' });
+  const tz = cleanTz(req.body && req.body.tz);
+  try {
+    const record = await store.updateJSON(pushPath(req.userId), (draft) => {
+      const next = draft && typeof draft === 'object' ? draft : {};
+      const before = reminderList(next);
+      next.reminders = reminders;
+      next.tz = tz;
+      next.sent = (next.sent && typeof next.sent === 'object') ? next.sent : {};
+      // A changed time is a new reminder: forget the old once-a-day marks for
+      // anything whose hour or minute moved, so today's send is not blocked.
+      const previous = new Map(before.map((r) => [r.id, `${r.hour}:${r.minute}`]));
+      reminders.forEach((r) => {
+        const was = previous.get(r.id);
+        if (was && was !== `${r.hour}:${r.minute}`) delete next.sent[r.id];
+      });
+      return next;
+    });
+    notifyScheduler();
+    return res.json({ ok: true, tz: record.tz, reminders: reminderList(record) });
+  } catch (err) {
+    console.error('save reminders failed', err && err.message);
+    return res.status(503).json({ error: 'Could not save those times just now.' });
+  }
+});
+
+// Called by the scheduler outside Render. It does not decide anything: the due
+// check happens here, in her clock, so the same call is safe to repeat.
+app.post('/api/push/due', async (req, res) => {
+  if (!PUSH_READY) return res.status(503).json({ error: 'push not configured' });
+  if (!pushKeyMatches(req.get('x-push-key'))) return res.status(403).json({ error: 'no' });
+  try {
+    const { users } = await readUsers();
+    const now = Date.now();
+    const out = { checked: 0, due: 0, sent: 0, dead: 0, failed: 0 };
+    for (const user of users) {
+      const record = await pushRecord(user.id);
+      if (!record || !record.sub || record.dead) continue;
+      out.checked += 1;
+      const clock = localClock(cleanTz(record.tz), now);
+      const due = [];
+      for (const reminder of reminderList(record)) {
+        if (reminder.enabled === false) continue;
+        const scheduled = reminder.hour * 60 + reminder.minute;
+        let delta = clock.minutes - scheduled;
+        let day = clock.date;
+        if (delta < 0) {
+          delta += 1440;
+          day = dayBefore(clock.date);
+        }
+        if (delta >= DUE_WINDOW_MIN) continue;
+        if (record.sent && record.sent[reminder.id] === day) continue;
+        due.push({ reminder, day });
+      }
+      if (!due.length) continue;
+      out.due += due.length;
+      for (const item of due) {
+        const payload = JSON.stringify({
+          slot: item.reminder.id,
+          title: PUSH_TITLE,
+          body: PUSH_BODY,
+          url: '/#/day',
+        });
+        try {
+          await webpush.sendNotification(record.sub, payload, { TTL: 3600, urgency: 'high', timeout: 10000 });
+          await store.updateJSON(pushPath(user.id), (draft) => {
+            if (!draft || !draft.sub) return draft;
+            draft.lastTryAt = now;
+            draft.lastOkAt = now;
+            draft.lastError = null;
+            draft.sent = (draft.sent && typeof draft.sent === 'object') ? draft.sent : {};
+            draft.sent[item.reminder.id] = item.day;
+            return draft;
+          });
+          out.sent += 1;
+        } catch (err) {
+          const status = err && err.statusCode;
+          // 404 and 410 mean the browser dropped this subscription. It will
+          // never work again, so say so on the account instead of failing
+          // quietly for the rest of the year.
+          const gone = status === 404 || status === 410;
+          await store.updateJSON(pushPath(user.id), (draft) => {
+            if (!draft || !draft.sub) return draft;
+            draft.lastTryAt = now;
+            draft.lastError = status ? `HTTP ${status}` : String((err && err.message) || 'send failed').slice(0, 200);
+            if (gone) {
+              draft.dead = true;
+              draft.deadAt = now;
+            }
+            return draft;
+          });
+          if (gone) out.dead += 1;
+          else out.failed += 1;
+        }
+      }
+    }
+    return res.json(out);
+  } catch (err) {
+    console.error('push due failed', err && err.message);
+    return res.status(503).json({ error: 'due check failed' });
+  }
+});
+
+// What the outside scheduler reads once a day so it can call /api/push/due only
+// when something is actually due. No account details, only times.
+app.get('/api/push/schedule', async (req, res) => {
+  if (!pushKeyMatches(req.get('x-push-key') || req.query.key)) return res.status(403).json({ error: 'no' });
+  try {
+    const { users } = await readUsers();
+    const reminders = [];
+    for (const user of users) {
+      const record = await pushRecord(user.id);
+      if (!record || !record.sub || record.dead) continue;
+      const tz = cleanTz(record.tz);
+      reminderList(record).forEach((r) => {
+        if (r.enabled === false) return;
+        reminders.push({ tz, hour: r.hour, minute: r.minute });
+      });
+    }
+    return res.json({ now: Date.now(), reminders });
+  } catch (err) {
+    console.error('schedule failed', err && err.message);
+    return res.status(503).json({ error: 'schedule failed' });
+  }
+});
+
 /* --------------------------------- static -------------------------------- */
 
 const publicDir = path.join(__dirname, 'public');

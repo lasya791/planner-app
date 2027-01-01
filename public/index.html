@@ -7,6 +7,8 @@
 <meta name="build" content="__V__" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <title>Planner</title>
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="apple-touch-icon" href="/icon-192.png" />
 <link rel="stylesheet" href="/styles.css?v=__V__" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23fbf8f2'/%3E%3Crect x='16' y='14' width='32' height='36' rx='4' fill='none' stroke='%237f8f74' stroke-width='3'/%3E%3Cpath d='M23 14v-4M41 14v-4M16 24h32' stroke='%237f8f74' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
 </head>
@@ -153,6 +155,12 @@
     </div>
     <div id="account-menu" class="account-menu hidden">
       <div class="account-email" id="account-email"></div>
+      <div class="remind">
+        <div class="remind-head">Reminders</div>
+        <p class="remind-note" id="remind-note">Checking…</p>
+        <button id="remind-btn" class="ghost wide hidden" type="button">Turn reminders on</button>
+        <button id="install-btn" class="ghost wide hidden" type="button">Install the app</button>
+      </div>
       <button id="lock-now-btn" class="ghost wide" type="button">Lock now</button>
       <button id="change-pass-btn" class="ghost wide" type="button">Change passphrase</button>
       <button id="export-enc-btn" class="ghost wide" type="button">Encrypted backup</button>
@@ -166,6 +174,22 @@
 
   <div id="banner" class="banner hidden"></div>
   <main id="view" class="view"></main>
+</div>
+
+<div id="remind-sheet" class="sheet hidden">
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h3>Reminders</h3>
+      <button id="remind-close" class="del" type="button" aria-label="Close">×</button>
+    </div>
+    <div class="sheet-body">
+      <p class="remind-lead" id="remind-lead"></p>
+      <div id="remind-list" class="remind-list"></div>
+      <button id="remind-add" class="ghost wide" type="button">Add a time</button>
+      <p class="remind-foot" id="remind-foot"></p>
+      <button id="remind-master" class="ghost wide" type="button">Turn reminders on</button>
+    </div>
+  </div>
 </div>
 
 <div id="picker" class="sheet hidden">

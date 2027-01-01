@@ -3342,3 +3342,95 @@ body,
   html::before, html::after, body::before, body::after { content: none !important; display: none !important; }
   @page { size: A4; margin: 0; }
 }
+
+/* ------------------------------- reminders ------------------------------ */
+
+.remind {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.remind-head {
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.remind-note {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--soft);
+}
+
+.remind .ghost.wide { margin-top: 0; }
+.remind .ghost.wide + .ghost.wide { margin-top: 6px; }
+
+.banner-btn {
+  margin-left: 10px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent-ink);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-size: 12.5px;
+}
+.banner-btn:hover { background: var(--accent-wash); }
+
+/* ----------------------------- reminder times ---------------------------- */
+
+.remind-lead {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--soft);
+}
+
+.remind-list { display: grid; gap: 8px; margin-bottom: 12px; }
+
+.remind-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--input-bg);
+}
+
+.remind-row.is-off { opacity: 0.62; }
+
+.remind-time {
+  flex: 1;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.remind-toggle { min-width: 52px; }
+
+.remind-del {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--soft);
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.remind-del:hover { background: var(--paper-deep); color: var(--warn); }
+
+.remind-foot {
+  margin: 12px 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
