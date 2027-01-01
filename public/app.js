@@ -1173,6 +1173,10 @@ function sizeLabel(bytes) {
 }
 
 // How much of the room a save has is worth knowing before a big paste fails.
+// Nothing about size appears unless the planner is genuinely close to the
+// ceiling of a single save. A number she can do nothing about is noise.
+const SIZE_WARN_BYTES = 8 * 1024 * 1024 * 0.75;
+
 async function refreshAccountMeta() {
   const el = document.getElementById('acct-size');
   if (!el) return;
@@ -1180,7 +1184,9 @@ async function refreshAccountMeta() {
   try {
     const live = await api('GET', '/api/sealed');
     const used = (live && live.size) || 0;
-    el.textContent = used ? `Planner size ${sizeLabel(used)} of 8 MB` : '';
+    el.textContent = used > SIZE_WARN_BYTES
+      ? `Nearly full: ${sizeLabel(used)} of the ${sizeLabel(8 * 1024 * 1024)} a single save can carry.`
+      : '';
   } catch (err) { el.textContent = ''; }
 }
 
