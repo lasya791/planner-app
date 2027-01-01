@@ -1795,7 +1795,7 @@ body {
 /* The top band is the cover: tan leather with the grain, and one light
    stitched seam along its bottom edge. */
 .topbar {
-  background-color: #f6ebda;
+  background-color: #f2e3ce;
   background-image: var(--grain-bar);
   background-repeat: repeat;
   background-size: 200px 200px;
