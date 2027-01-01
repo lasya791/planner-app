@@ -1299,11 +1299,11 @@ function habitsLine(points) {
   const step = points.length > 1 ? (W - pad * 2) / (points.length - 1) : 0;
   const xy = points.map((p, i) => [pad + i * step, H - pad - (Math.min(100, p.value) / 100) * (H - pad * 2)]);
   const d = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
-  const dots = xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" fill="var(--accent)"><title>${esc(points[i].label)}: ${Math.round(points[i].value)}%</title></circle>`).join('');
+  const dots = xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" style="fill:var(--accent)"><title>${esc(points[i].label)}: ${Math.round(points[i].value)}%</title></circle>`).join('');
   const labels = points.map((p, i) => `<text x="${xy[i][0].toFixed(1)}" y="${H - 6}" class="axis">${esc(p.label)}</text>`).join('');
   return `<svg class="money-line" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Completion over the last six months">
-    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="var(--line)" stroke-width="1" />
-    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" style="stroke:var(--line)" stroke-width="1" />
+    <path d="${d}" fill="none" style="stroke:var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
     ${dots}${labels}
   </svg>`;
 }
@@ -1767,12 +1767,12 @@ function moneyLine(points, opts) {
   const step = points.length > 1 ? (W - pad * 2) / (points.length - 1) : 0;
   const xy = points.map((p, i) => [pad + i * step, H - pad - (p.value / max) * (H - pad * 2)]);
   const d = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
-  const dots = xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" fill="var(--accent)"><title>${esc(points[i].label)}: ${money(points[i].value)}</title></circle>`).join('');
+  const dots = xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" style="fill:var(--accent)"><title>${esc(points[i].label)}: ${money(points[i].value)}</title></circle>`).join('');
   const labels = points.map((p, i) => (i % Math.ceil(points.length / 6) === 0 || i === points.length - 1)
     ? `<text x="${xy[i][0].toFixed(1)}" y="${H - 6}" class="axis">${esc(p.label)}</text>` : '').join('');
   return `<svg class="money-line" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Month on month total spend">
-    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="var(--line)" stroke-width="1" />
-    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" style="stroke:var(--line)" stroke-width="1" />
+    <path d="${d}" fill="none" style="stroke:var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
     ${dots}${labels}
   </svg>`;
 }
@@ -1919,10 +1919,10 @@ function habitLineChart(habitList, y, m) {
   const shapes = series.map((s) => {
     const line = s.pts.map((p, i) => `${i ? 'L' : 'M'}${px(p.d).toFixed(1)},${py(p.v).toFixed(1)}`).join(' ');
     const last = s.pts[s.pts.length - 1];
-    const dots = s.pts.map((p) => `<circle cx="${px(p.d).toFixed(1)}" cy="${py(p.v).toFixed(1)}" r="2" fill="${s.color}"><title>${esc(s.name)} · day ${p.d}: ${p.v} kept</title></circle>`).join('');
-    return `<path d="${line}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+    const dots = s.pts.map((p) => `<circle cx="${px(p.d).toFixed(1)}" cy="${py(p.v).toFixed(1)}" r="2" style="fill:${s.color}"><title>${esc(s.name)} · day ${p.d}: ${p.v} kept</title></circle>`).join('');
+    return `<path d="${line}" fill="none" style="stroke:${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
       ${dots}
-      <text x="${(W - R + 6).toFixed(1)}" y="${(py(last.v) + 3.5).toFixed(1)}" class="end-label" fill="${s.color}">${last.v}</text>`;
+      <text x="${(W - R + 6).toFixed(1)}" y="${(py(last.v) + 3.5).toFixed(1)}" class="end-label" style="fill:${s.color}">${last.v}</text>`;
   }).join('');
   const step = window.innerWidth < 720 ? 5 : 2;
   const xLabels = [];
@@ -1961,11 +1961,11 @@ function progressLineChart(cfg) {
       d += `${pen ? 'L' : 'M'}${px(i + 1).toFixed(1)},${py(v).toFixed(1)} `;
       pen = true;
     });
-    const dots = sr.pts.map((v, i) => (v == null ? '' : `<circle cx="${px(i + 1).toFixed(1)}" cy="${py(v).toFixed(1)}" r="2" fill="${sr.color}"><title>${esc(sr.name)} · day ${i + 1}: ${esc(String(cfg.valueLabel ? cfg.valueLabel(v) : v))}</title></circle>`)).join('');
+    const dots = sr.pts.map((v, i) => (v == null ? '' : `<circle cx="${px(i + 1).toFixed(1)}" cy="${py(v).toFixed(1)}" r="2" style="fill:${sr.color}"><title>${esc(sr.name)} · day ${i + 1}: ${esc(String(cfg.valueLabel ? cfg.valueLabel(v) : v))}</title></circle>`)).join('');
     let lastIdx = -1;
     sr.pts.forEach((v, i) => { if (v != null) lastIdx = i; });
-    const end = lastIdx >= 0 ? `<text x="${(W - R + 6).toFixed(1)}" y="${(py(sr.pts[lastIdx]) + 3.5).toFixed(1)}" class="end-label" fill="${sr.color}">${esc(String(cfg.valueLabel ? cfg.valueLabel(sr.pts[lastIdx]) : sr.pts[lastIdx]))}</text>` : '';
-    return `<path d="${d}" fill="none" stroke="${sr.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />${dots}${end}`;
+    const end = lastIdx >= 0 ? `<text x="${(W - R + 6).toFixed(1)}" y="${(py(sr.pts[lastIdx]) + 3.5).toFixed(1)}" class="end-label" style="fill:${sr.color}">${esc(String(cfg.valueLabel ? cfg.valueLabel(sr.pts[lastIdx]) : sr.pts[lastIdx]))}</text>` : '';
+    return `<path d="${d}" fill="none" style="stroke:${sr.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />${dots}${end}`;
   }).join('');
   const step = window.innerWidth < 720 ? 5 : 2;
   const xLabels = [];
