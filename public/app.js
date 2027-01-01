@@ -1254,7 +1254,7 @@ function renderDay() {
             <h3 class="card-title">Three things for today</h3>
             <span class="card-count" data-three-count="${k}">${day.top.filter((t) => t.done).length} of ${day.top.length}</span>
           </div>
-          <div class="three">${rows}</div>
+          <div class="three scroll-list">${rows}</div>
           <button class="add-thing" data-add-top="${k}">+ Add a thing</button>
         </section>
         <section class="card journal-card">

@@ -2118,11 +2118,13 @@ textarea { caret-color: var(--accent); }
 .add-row textarea.grow:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
 
 /* the expense dropdown */
-.money-cat {
-  background: rgba(138, 101, 68, 0.1);
+/* the expense dropdown is paper, like every other field - not a grey chip */
+.money-cat,
+[data-theme="dark"] .money-cat {
+  background-color: var(--card);
   border: 1px dashed rgba(138, 101, 68, 0.5);
-  color: var(--soft);
-  border-radius: 6px;
+  color: var(--ink);
+  border-radius: 9px;
 }
 .money-other { background: rgba(255, 255, 255, 0.4); border: 1px dashed rgba(138, 101, 68, 0.45); border-radius: 6px; }
 [data-theme="dark"] .money-other { background: rgba(255, 255, 255, 0.04); }
