@@ -375,6 +375,21 @@ async function findAccount(email) {
   return list.find((u) => u && normaliseEmail(u.email) === wanted) || null;
 }
 
+async function findAccountById(id) {
+  if (!id) return null;
+  if (store.findUserById) {
+    try {
+      const row = await store.findUserById(id);
+      if (row) return row;
+    } catch (err) {
+      console.error('account lookup by id failed', err && err.message);
+    }
+  }
+  const doc = await store.getJSON(USERS_PATH);
+  const list = doc && Array.isArray(doc.users) ? doc.users : [];
+  return list.find((u) => u && u.id === id) || null;
+}
+
 async function readUsers() {
   const doc = await store.getJSON(USERS_PATH);
   const fromDoc = doc && Array.isArray(doc.users) ? doc.users : [];
@@ -431,8 +446,10 @@ app.get('/api/config', (req, res) => {
 app.get('/api/me', async (req, res) => {
   const uid = await sessionUser(req);
   if (!uid) return res.status(401).json({ error: 'not signed in' });
-  return readUsers().then((data) => {
-    const user = data.users.find((u) => u.id === uid);
+  // One row for the account this session belongs to, not the whole user list
+  // on every page load.
+  try {
+    const user = await findAccountById(uid);
     if (!user) {
       clearSession(res);
       return res.status(401).json({ error: 'not signed in' });
@@ -444,7 +461,10 @@ app.get('/api/me', async (req, res) => {
       // do it twice.
       recoveryReset: Boolean(user.recoveryVerifierHash),
     });
-  });
+  } catch (err) {
+    console.error('read me failed', err && err.message);
+    return res.status(503).json({ error: 'Could not check your account just now.' });
+  }
 });
 
 app.post('/api/signup', async (req, res) => {

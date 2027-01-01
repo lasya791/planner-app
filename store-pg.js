@@ -166,6 +166,14 @@ async function listUsers() {
 // A login reads the one row it needs, not every account. With a single pooled
 // connection per instance, reading everything was the difference between one
 // round trip and one per account.
+async function findUserById(id) {
+  await ensureAccounts();
+  const res = await pool.query(`SELECT id, email, password_hash AS "passwordHash",
+      created_at AS "createdAt", recovery_verifier_hash AS "recoveryVerifierHash"
+    FROM users WHERE id = $1 LIMIT 1`, [String(id || '')]);
+  return res.rows.length ? userRow(res.rows[0]) : null;
+}
+
 async function findUserByEmail(email) {
   await ensureAccounts();
   const res = await pool.query(`SELECT id, email, password_hash AS "passwordHash",
@@ -296,4 +304,4 @@ function isPooled() {
   return /-pooler\./.test(host);
 }
 
-module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', isPooled, poolMax, listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion, rateHit, pruneLimits, setRecoveryVerifier, getRecoveryVerifier, findUserByEmail, getResetSalt, setResetSalt };
+module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', isPooled, poolMax, listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion, rateHit, pruneLimits, setRecoveryVerifier, getRecoveryVerifier, findUserByEmail, findUserById, getResetSalt, setResetSalt };
