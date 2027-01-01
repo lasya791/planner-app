@@ -5,14 +5,14 @@
   "description": "A calm 2027 digital planner that works in any browser",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build": "node scripts/stamp.js"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
     "express": "^4.19.2",
-    "pg": "^8.23.1",
-    "web-push": "^4.0.0"
+    "pg": "^8.23.1"
   }
 }

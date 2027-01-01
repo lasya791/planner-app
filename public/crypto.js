@@ -117,7 +117,19 @@
 
   // Creates a brand new keyring for a passphrase and returns the recovery key
   // text exactly once. Nothing here is stored anywhere by this function.
+  // The page checks this before it gets here, and so does this: the library is
+  // the thing that actually derives the key, so it is the thing that holds the
+  // line.
+  var MIN_PASSPHRASE = 12;
+
+  function checkPassphrase(passphrase) {
+    if (String(passphrase || '').length < MIN_PASSPHRASE) {
+      throw new Error('Use a passphrase with at least 12 characters.');
+    }
+  }
+
   function createKeyring(passphrase) {
+    checkPassphrase(passphrase);
     if (!passphrase || passphrase.length < 8) {
       return Promise.reject(new Error('Use at least 8 characters for the passphrase.'));
     }
@@ -172,6 +184,7 @@
   // Re-wraps an existing data key under a new passphrase; the recovery copy and
   // the data itself are untouched.
   function rewrapPassphrase(dekRaw, passphrase, keyring) {
+    checkPassphrase(passphrase);
     if (!passphrase || passphrase.length < 8) {
       return Promise.reject(new Error('Use at least 8 characters for the passphrase.'));
     }
@@ -213,6 +226,7 @@
 
   var api = {
     ITERATIONS: ITERATIONS,
+    MIN_PASSPHRASE: MIN_PASSPHRASE,
     available: !!subtle,
     toB64: toB64,
     fromB64: fromB64,

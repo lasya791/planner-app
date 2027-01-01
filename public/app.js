@@ -922,7 +922,8 @@ async function deriveVerifier(email, recoveryText) {
   const salt = new TextEncoder().encode(info.salt);
   const base = await crypto.subtle.importKey('raw', keyBytes, 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 210000, hash: 'SHA-256' }, base, 256);
-  return btoa(String.fromCharCode(...new Uint8Array(bits))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const verifier = btoa(String.fromCharCode(...new Uint8Array(bits))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return { verifier, salt: info.salt };
 }
 
 // Quiet enrolment: no prompt, no badge. If it fails there is nothing to say,
@@ -930,12 +931,12 @@ async function deriveVerifier(email, recoveryText) {
 async function enrollRecovery(recoveryText) {
   try {
     if (!recoveryText || !state.email) return false;
-    const verifier = await deriveVerifier(state.email, recoveryText);
+    const made = await deriveVerifier(state.email, recoveryText);
     const res = await fetch('/api/recovery-verifier', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({ verifier }),
+      body: JSON.stringify({ verifier: made.verifier, salt: made.salt }),
     });
     if (!res.ok) return false;
     state.recoveryEnrolled = true;
@@ -4461,7 +4462,8 @@ function bindShell() {
     btn.disabled = true;
     btn.textContent = 'Checking…';
     try {
-      resetVerifier = await deriveVerifier(email, key);
+      const made = await deriveVerifier(email, key);
+      resetVerifier = made.verifier;
       resetKey = email;
       document.getElementById('forgot-email').value = email;
       showForgot('pass');

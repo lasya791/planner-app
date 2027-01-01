@@ -136,6 +136,7 @@ function ensureAccounts() {
       )
     `).then(() => pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version integer NOT NULL DEFAULT 0'))
       .then(() => pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_verifier_hash text'))
+      .then(() => pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_salt text'))
       .then(() => pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (lower(email))'))
       .catch((err) => {
         accountsReady = null;
@@ -145,15 +146,32 @@ function ensureAccounts() {
   return accountsReady;
 }
 
-async function listUsers() {
-  await ensureAccounts();
-  const res = await pool.query('SELECT id, email, password_hash AS "passwordHash", created_at AS "createdAt" FROM users');
-  return res.rows.map((r) => ({
+function userRow(r) {
+  return {
     id: r.id,
     email: r.email,
     passwordHash: r.passwordHash,
     createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt,
-  }));
+    recoveryVerifierHash: r.recoveryVerifierHash || null,
+  };
+}
+
+async function listUsers() {
+  await ensureAccounts();
+  const res = await pool.query(`SELECT id, email, password_hash AS "passwordHash",
+      created_at AS "createdAt", recovery_verifier_hash AS "recoveryVerifierHash" FROM users`);
+  return res.rows.map(userRow);
+}
+
+// A login reads the one row it needs, not every account. With a single pooled
+// connection per instance, reading everything was the difference between one
+// round trip and one per account.
+async function findUserByEmail(email) {
+  await ensureAccounts();
+  const res = await pool.query(`SELECT id, email, password_hash AS "passwordHash",
+      created_at AS "createdAt", recovery_verifier_hash AS "recoveryVerifierHash"
+    FROM users WHERE lower(email) = lower($1) LIMIT 1`, [String(email || '')]);
+  return res.rows.length ? userRow(res.rows[0]) : null;
 }
 
 async function createUser(user) {
@@ -177,6 +195,20 @@ async function setPasswordHash(id, hash) {
 async function setRecoveryVerifier(id, hash) {
   await ensureAccounts();
   const res = await pool.query('UPDATE users SET recovery_verifier_hash = $2 WHERE id = $1', [id, hash]);
+  return res.rowCount > 0;
+}
+
+// A salt of its own per account, so rotating any server secret cannot quietly
+// invalidate a reset she has already set up.
+async function getResetSalt(id) {
+  await ensureAccounts();
+  const res = await pool.query('SELECT reset_salt AS s FROM users WHERE id = $1', [id]);
+  return res.rows.length ? (res.rows[0].s || null) : null;
+}
+
+async function setResetSalt(id, salt) {
+  await ensureAccounts();
+  const res = await pool.query('UPDATE users SET reset_salt = $2 WHERE id = $1', [id, salt]);
   return res.rowCount > 0;
 }
 
@@ -264,4 +296,4 @@ function isPooled() {
   return /-pooler\./.test(host);
 }
 
-module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', isPooled, poolMax, listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion, rateHit, pruneLimits, setRecoveryVerifier, getRecoveryVerifier };
+module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', isPooled, poolMax, listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion, rateHit, pruneLimits, setRecoveryVerifier, getRecoveryVerifier, findUserByEmail, getResetSalt, setResetSalt };

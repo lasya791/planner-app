@@ -190,7 +190,16 @@ async function sessionUser(req) {
 
 async function setSession(res, userId) {
   const exp = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
-  const tv = await accountTokenVersion(userId);
+  // Read fresh, never from the short cache: signing in right after a logout
+  // elsewhere must not hand back a session that is already dead.
+  let tv = 0;
+  if (store.getTokenVersion) {
+    try {
+      const fresh = await store.getTokenVersion(userId);
+      if (fresh !== null && fresh !== undefined) tv = Number(fresh) || 0;
+    } catch (err) { tv = await accountTokenVersion(userId); }
+  }
+  tokenVersionCache.set(userId, { tv, at: Date.now() });
   const payload = `${userId}.${exp}.${tv}`;
   const value = `${payload}.${sign(payload)}`;
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
@@ -333,6 +342,24 @@ async function migrateAccounts() {
   }
 }
 
+// One account by email, from the table when there is one and from the old
+// document otherwise. A login or a reset touches one row, not the whole list.
+async function findAccount(email) {
+  const wanted = normaliseEmail(email);
+  if (!wanted) return null;
+  if (store.findUserByEmail) {
+    try {
+      const row = await store.findUserByEmail(wanted);
+      if (row) return row;
+    } catch (err) {
+      console.error('account lookup failed', err && err.message);
+    }
+  }
+  const doc = await store.getJSON(USERS_PATH);
+  const list = doc && Array.isArray(doc.users) ? doc.users : [];
+  return list.find((u) => u && normaliseEmail(u.email) === wanted) || null;
+}
+
 async function readUsers() {
   const doc = await store.getJSON(USERS_PATH);
   const fromDoc = doc && Array.isArray(doc.users) ? doc.users : [];
@@ -472,8 +499,7 @@ app.post('/api/login', async (req, res) => {
     const ip = clientIp(req);
     if (await tooManyAttempts(ip)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes and try again.' });
 
-    const data = await readUsers();
-    const user = data.users.find((u) => u.email === email);
+    const user = await findAccount(email);
     const ok = user ? await checkPassword(password, user.passwordHash) : false;
     if (!ok) return res.status(401).json({ error: 'Email or password is wrong.' });
 
@@ -514,7 +540,11 @@ app.post('/api/login', async (req, res) => {
 
 // A salt per email that is stable, needs no storage and cannot be used to ask
 // whether an account exists: it is the same shape whether or not one does.
-function resetSalt(email) {
+// The salt is stored on the account, so rotating any server secret cannot
+// silently invalidate a reset she has already set up. For an address with no
+// account, or one that has not enrolled yet, the answer is a stable value of
+// the same shape, so the reply never says whether the account exists.
+function fallbackSalt(email) {
   return crypto.createHmac('sha256', SESSION_SECRET)
     .update(`reset-salt:${normaliseEmail(email)}`)
     .digest('base64')
@@ -522,10 +552,17 @@ function resetSalt(email) {
     .slice(0, 24);
 }
 
-app.get('/api/reset/salt', (req, res) => {
+app.get('/api/reset/salt', async (req, res) => {
   const email = normaliseEmail(req.query && req.query.email);
   if (!validEmail(email)) return res.status(400).json({ error: 'That email address does not look right.' });
-  return res.json({ salt: resetSalt(email) });
+  try {
+    const user = await findAccount(email);
+    if (user && store.getResetSalt) {
+      const stored = await store.getResetSalt(user.id);
+      if (stored) return res.json({ salt: stored });
+    }
+  } catch (err) { /* fall through to the stable value */ }
+  return res.json({ salt: fallbackSalt(email) });
 });
 
 // Enrolling is only ever done by someone already signed in, who has just typed
@@ -535,6 +572,12 @@ app.put('/api/recovery-verifier', requireUser, async (req, res) => {
     const verifier = String((req.body && req.body.verifier) || '');
     if (verifier.length < 20 || verifier.length > 400) return res.status(400).json({ error: 'bad verifier' });
     const hash = await hashPassword(verifier);
+    // The salt the browser used is the one stored, so the value the derivation
+    // was made with is the value it is checked against, for good.
+    const usedSalt = String((req.body && req.body.salt) || '');
+    if (store.setResetSalt && /^[A-Za-z0-9]{8,64}$/.test(usedSalt)) {
+      try { await store.setResetSalt(req.userId, usedSalt); } catch (err) { console.error('reset salt failed', err && err.message); }
+    }
     if (store.setRecoveryVerifier) {
       await store.setRecoveryVerifier(req.userId, hash);
     } else {
@@ -570,8 +613,7 @@ app.post('/api/reset', async (req, res) => {
     if (password.length < 8) return res.status(400).json({ error: 'Use a password with at least 8 characters.' });
     if (password.length > 200) return res.status(400).json({ error: 'That password is too long.' });
 
-    const data = await readUsers();
-    const user = data.users.find((u) => u.email === email);
+    const user = await findAccount(email);
     let stored = user ? (user.recoveryVerifierHash || null) : null;
     if (user && !stored && store.getRecoveryVerifier) {
       try { stored = await store.getRecoveryVerifier(user.id); } catch (err) { stored = null; }
@@ -741,22 +783,34 @@ app.put('/api/sealed', requireUser, async (req, res) => {
     if (size > SEALED_MAX_BYTES) return res.status(413).json({ error: 'That entry is too large to save.' });
     const keyring = await store.getJSON(keyPath(req.userId));
     if (!keyring) return res.status(409).json({ error: 'Set a passphrase before saving.' });
-    const current = await store.getJSON(sealedPath(req.userId));
     // A client that says which version it started from can be told the server
     // has moved on, instead of quietly overwriting a newer copy made on her
     // phone. A client that says nothing (an older tab) is let through, so the
     // guard can never leave her unable to save at all.
+    //
+    // The compare and the write happen inside one locked update, so two saves
+    // arriving together cannot both pass the check and lose one of them.
     const baseNum = Number(base);
-    if (current && current.updatedAt && Number.isFinite(baseNum) && baseNum !== current.updatedAt) {
+    let previous = null;
+    let record = null;
+    let staleAt = null;
+    await store.updateJSON(sealedPath(req.userId), (current) => {
+      if (current && current.updatedAt && Number.isFinite(baseNum) && baseNum !== current.updatedAt) {
+        staleAt = current.updatedAt;
+        return current;
+      }
+      previous = current;
+      record = { v: 1, alg: 'AES-256-GCM', iv: sealed.iv, ct: sealed.ct, updatedAt: Date.now() };
+      return record;
+    });
+    if (staleAt) {
       return res.status(409).json({
         error: 'This planner was changed somewhere else since this tab loaded it.',
         code: 'stale',
-        savedAt: current.updatedAt,
+        savedAt: staleAt,
       });
     }
-    const record = { v: 1, alg: 'AES-256-GCM', iv: sealed.iv, ct: sealed.ct, updatedAt: Date.now() };
-    await store.putJSON(sealedPath(req.userId), record);
-    if (current && current.ct) await keepVersion(req.userId, current);
+    if (previous && previous.ct) await keepVersion(req.userId, previous);
     return res.json({ savedAt: record.updatedAt });
   } catch (err) {
     console.error('write sealed failed', err && err.message);
@@ -952,10 +1006,23 @@ function boot() {
   if (bootRan) return;
   bootRan = true;
   purgeTestUsers();
-  if (process.env.MIGRATE_FROM && store.migrateFrom) {
+  // Counters are deleted once their window has long passed, or the table grows
+  // for ever. Once at start, then hourly for a host that stays up.
+  if (store.pruneLimits) {
+    const sweep = () => store.pruneLimits(24 * 60 * 60 * 1000).catch((err) => console.error('limit sweep failed', err && err.message));
+    sweep();
+    const timer = setInterval(sweep, 60 * 60 * 1000);
+    if (timer.unref) timer.unref();
+  }
+  // Moving a database is a one-off job, run on purpose, never something that
+  // fires on every process start. It only runs when it is asked for explicitly
+  // and this process was told to do it.
+  if (process.env.MIGRATE_FROM && process.env.MIGRATE_ONCE === '1' && store.migrateFrom) {
     store.migrateFrom(process.env.MIGRATE_FROM)
       .then((n) => console.log(`migration finished: ${n} documents`))
       .catch((err) => console.error('migration failed', err && err.message));
+  } else if (process.env.MIGRATE_FROM) {
+    console.warn('MIGRATE_FROM is set but MIGRATE_ONCE is not, so nothing was copied.');
   }
 }
 
