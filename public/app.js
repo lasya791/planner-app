@@ -959,6 +959,11 @@ function nav(view, key) {
 }
 
 function route() {
+  // A hash can change before the planner has been read and unlocked - a tap on
+  // a tab during the load, or a link opened straight to a month. Drawing then
+  // used to throw on an empty document and leave the page blank, so wait for
+  // the document and let enterApp() draw it.
+  if (!state.doc) return;
   const raw = decodeURIComponent(String(location.hash || '').replace(/^#\/?/, ''));
   const parts = raw.split('/').filter(Boolean);
   const view = VIEWS.includes(parts[0]) ? parts[0] : 'day';
