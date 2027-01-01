@@ -15,9 +15,15 @@ const host = (() => {
 const sslSetting = process.env.PGSSL
   || (host.includes('.') ? 'require' : 'disable');
 
+// One connection per instance where the host runs a copy of the app per
+// request (Vercel), because every copy would otherwise open its own handful and
+// the database's connection limit is reached long before the traffic is.
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const poolMax = Number(process.env.PG_POOL_MAX || (isServerless ? 1 : 5));
+
 const pool = new Pool({
   connectionString,
-  max: Number(process.env.PG_POOL_MAX || 5),
+  max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 1,
   ssl: sslSetting === 'require' ? { rejectUnauthorized: false } : false,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
@@ -238,4 +244,9 @@ async function ping() {
   return true;
 }
 
-module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion, rateHit, pruneLimits };
+// True when the connection string goes through the provider's own pooler.
+function isPooled() {
+  return /-pooler\./.test(host);
+}
+
+module.exports = { getJSON, putJSON, updateJSON, deleteJSON, ping, migrateFrom, backend: 'postgres', isPooled, poolMax, listUsers, createUser, setPasswordHash, getTokenVersion, bumpTokenVersion, rateHit, pruneLimits };

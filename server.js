@@ -354,7 +354,12 @@ async function readUsers() {
 app.get('/api/health', async (req, res) => {
   try {
     if (store.ping) await store.ping();
-    res.json({ ok: true, store: store.backend });
+    res.json({
+      ok: true,
+      store: store.backend,
+      pooled: store.isPooled ? store.isPooled() : null,
+      poolMax: store.poolMax || null,
+    });
   } catch (err) {
     console.error('health check failed', err && err.message);
     res.status(503).json({ ok: false, store: store.backend });
