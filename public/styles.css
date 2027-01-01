@@ -3175,6 +3175,15 @@ textarea.lined:focus,
   --line-soft: var(--line);
 }
 .week-col:focus-within .d { color: var(--accent); }
+/* the three things, the goals and the template rows are writing on the card
+   as well: while you type, the rule under that row is the cue, not a ring */
+.three-row textarea.grow:focus,
+.goal textarea.grow:focus,
+.tpl-row textarea.grow:focus {
+  box-shadow: none !important;
+  outline: 0;
+}
+.three-row:focus-within { border-bottom-color: var(--line); }
 /* ---- the suede ---------------------------------------------------------
    Chocolate leather, the colour she approved, with her cover's grain on it
    and nothing else: no fade, no vignette, no wash. The grain is a tile built
