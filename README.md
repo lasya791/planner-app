@@ -74,5 +74,12 @@ Nothing secret is in this repo. `.env` is ignored.
 | `store-local.js` | the same on a local folder |
 | `public/app.js` | the planner itself: pages, editing, autosave, search, print |
 | `public/crypto.js` | key derivation and encryption in the browser |
-| `public/planner-pdf.js` | builds the A4 pages for printing |
 | `public/styles.css` | all the styling, light and dark |
+
+## What is not in this version
+
+Reminders (the push notifications that said "open the planner" at a set time)
+are not part of this version. The client UI, the sheet markup, the service
+worker and the push half of the server have been removed rather than left
+switched off, so there is no unreachable feature sitting in the build. Printing
+is the browser's own print; there is no PDF library in the repo.
