@@ -3780,6 +3780,11 @@ function bindCrypto() {
 // account. Every one of them says the same fixed line and nothing about her
 // day, so the server never needs to read what she wrote.
 
+// Reminders are switched off for now: she dropped notifications, so the planner
+// must not offer her a reminder that cannot arrive. The whole feature stays
+// behind this flag, unused, so it can come back the day she asks for it.
+const REMINDERS_VISIBLE = false;
+
 const REMINDER_TZ_FALLBACK = 'Asia/Kolkata';
 
 function pushSupported() {
@@ -3788,6 +3793,14 @@ function pushSupported() {
 
 function registerReminderWorker() {
   if (!('serviceWorker' in navigator)) return;
+  if (!REMINDERS_VISIBLE) {
+    // Nothing to receive, so nothing should be listening. A worker left over
+    // from before is removed rather than left running.
+    navigator.serviceWorker.getRegistration()
+      .then((reg) => { if (reg) return reg.unregister(); return null; })
+      .catch(() => { /* nothing registered */ });
+    return;
+  }
   navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* no reminders here */ });
 }
 
@@ -3888,6 +3901,7 @@ function paintReminderSummary() {
 }
 
 async function refreshReminders() {
+  if (!REMINDERS_VISIBLE) return;
   let info = null;
   try {
     info = await api('GET', '/api/push');
@@ -4082,6 +4096,7 @@ async function turnOffReminders() {
 
 // A reminder that stopped arriving must never look like one that is still on.
 function reminderBanner() {
+  if (!REMINDERS_VISIBLE) return;
   if (!state.push || state.push.state !== 'dead') return;
   showBannerAction(
     `Reminders stopped reaching this device on ${reminderDate(state.push.deadAt)}.`,
