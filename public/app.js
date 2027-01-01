@@ -1641,6 +1641,23 @@ function calcPress(key) {
   if (screen) screen.textContent = c.display;
 }
 
+function calcCardHTML() {
+  const key = (k) => `<button type="button" class="calc-key${k.cls ? ' ' + k.cls : ''}" data-calc="${k.v}">${k.label}</button>`;
+  const keys = [
+    { v: 'clear', label: 'C', cls: 'fn' }, { v: 'back', label: '⌫', cls: 'fn' },
+    { v: '/', label: '÷', cls: 'op' }, { v: '*', label: '×', cls: 'op' },
+    { v: '7', label: '7' }, { v: '8', label: '8' }, { v: '9', label: '9' }, { v: '-', label: '−', cls: 'op' },
+    { v: '4', label: '4' }, { v: '5', label: '5' }, { v: '6', label: '6' }, { v: '+', label: '+', cls: 'op' },
+    { v: '1', label: '1' }, { v: '2', label: '2' }, { v: '3', label: '3' }, { v: '=', label: '=', cls: 'eq' },
+    { v: '0', label: '0', cls: 'zero' }, { v: '.', label: '.' },
+  ];
+  return `<section class="card calc-card">
+    <div class="card-head-row"><h3 class="card-title">Calculator</h3><span class="card-count">basic</span></div>
+    <div class="calc-screen" id="calc-screen">${esc(calcDisplay())}</div>
+    <div class="calc-keys">${keys.map(key).join('')}</div>
+  </section>`;
+}
+
 function moneyRows(list, key, kind, monthKey) {
   return list.map((row, i) => {
     const base = `finance.${monthKey}.${kind}.${i}`;
@@ -1743,36 +1760,7 @@ function renderMoney() {
     <div class="money-toggle" role="tablist">
       <button class="${mode === 'list' ? 'on' : ''}" data-money-mode="list" type="button">List</button>
       <button class="${mode === 'graph' ? 'on' : ''}" data-money-mode="graph" type="button">Graph</button>
-      <button class="${mode === 'calc' ? 'on' : ''}" data-money-mode="calc" type="button">Calc</button>
     </div>`;
-
-  if (mode === 'calc') {
-    els.view.innerHTML = `${head}
-      <section class="card calc-card">
-        <div class="calc-screen" id="calc-screen">${esc(calcDisplay())}</div>
-        <div class="calc-keys">
-          <button type="button" class="calc-key fn" data-calc="clear">C</button>
-          <button type="button" class="calc-key fn" data-calc="back">⌫</button>
-          <button type="button" class="calc-key op" data-calc="/">÷</button>
-          <button type="button" class="calc-key op" data-calc="*">×</button>
-          <button type="button" class="calc-key" data-calc="7">7</button>
-          <button type="button" class="calc-key" data-calc="8">8</button>
-          <button type="button" class="calc-key" data-calc="9">9</button>
-          <button type="button" class="calc-key op" data-calc="-">−</button>
-          <button type="button" class="calc-key" data-calc="4">4</button>
-          <button type="button" class="calc-key" data-calc="5">5</button>
-          <button type="button" class="calc-key" data-calc="6">6</button>
-          <button type="button" class="calc-key op" data-calc="+">+</button>
-          <button type="button" class="calc-key" data-calc="1">1</button>
-          <button type="button" class="calc-key" data-calc="2">2</button>
-          <button type="button" class="calc-key" data-calc="3">3</button>
-          <button type="button" class="calc-key eq" data-calc="=">=</button>
-          <button type="button" class="calc-key zero" data-calc="0">0</button>
-          <button type="button" class="calc-key" data-calc=".">.</button>
-        </div>
-      </section>`;
-    return;
-  }
 
   if (mode === 'graph') {
     const catColor = (c) => (c === 'Bills' ? 'var(--accent)' : c === 'Food' ? 'var(--dot-coral)' : c === 'Travel' ? 'var(--olive)' : c === 'Study' ? 'var(--sage)' : c === 'Fun' ? 'var(--dot-lilac)' : 'var(--muted)');
@@ -1832,6 +1820,7 @@ function renderMoney() {
       ${moneyTable('Income', m.income, 'income', 'income', key, t.income)}
       ${moneyTable('Bills', m.bills, 'bills', 'bills', key, t.bills)}
       ${moneyTable('Expenses', m.expenses, 'expenses', 'expenses', key, t.expenses)}
+      ${calcCardHTML()}
       <section class="card money-wide">
         <div class="card-head-row"><h3 class="card-title">Notes</h3><span class="card-count">${label}</span></div>
         <textarea class="lined month-notes" data-bind="finance.${key}.notes" placeholder="What you want to remember about this month">${esc(m.notes)}</textarea>
