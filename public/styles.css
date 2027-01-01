@@ -2776,3 +2776,49 @@ body::after {
     outline-offset: -7px;
   }
 }
+
+/* ---- the postmark, back to the stitched one she liked -------------------
+   Same dashed ring, same size, same lettering, same tilt as before. The only
+   change is the ink: it was pressed too lightly to see on the leather. */
+body::after {
+  content: attr(data-year);
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.16em;
+  text-indent: 0.16em;
+  border: 1.5px dashed rgba(125, 59, 52, 0.55);
+  outline: 0 solid transparent;
+  border-radius: 50%;
+  color: rgba(125, 59, 52, 0.6);
+  transform: rotate(-14deg);
+  pointer-events: none;
+  z-index: 4;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+[data-theme="dark"] body::after {
+  border-color: rgba(246, 232, 212, 0.52);
+  color: rgba(246, 232, 212, 0.6);
+}
+
+@media (max-width: 720px) {
+  body::after {
+    width: 52px;
+    height: 52px;
+    right: 12px;
+    bottom: 16px;
+    font-size: 10.5px;
+    letter-spacing: 0.12em;
+    text-indent: 0.12em;
+    border-width: 1.2px;
+  }
+}

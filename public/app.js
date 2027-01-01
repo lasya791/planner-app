@@ -1343,8 +1343,12 @@ function habitInk(h, i) { return (h && h.color) || habitColor(i || 0); }
 function assignHabitColours(d) {
   const seen = new Set();
   (d.habits || []).forEach((h, i) => {
-    const ok = h.color && HEX_COLOUR.test(h.color);
-    if (!ok || seen.has(h.color)) {
+    const valid = h.color && HEX_COLOUR.test(h.color);
+    // A colour she picked herself is never overruled, even if it matches
+    // another habit. Only a missing colour, or a collision between two habits
+    // that were coloured automatically, gets a fresh ink.
+    const clash = valid && seen.has(h.color);
+    if (!valid || (clash && !h.colorPicked)) {
       const free = HABIT_COLORS.find((c) => !seen.has(c));
       h.color = free || HABIT_COLORS[i % HABIT_COLORS.length];
     }
@@ -1401,6 +1405,7 @@ function setHabitColor(habitId, colour) {
   const h = habits().find((x) => x.id === habitId);
   if (!h) return;
   h.color = colour;
+  h.colorPicked = true;
   closeHabitPalette();
   touch();
   route();
