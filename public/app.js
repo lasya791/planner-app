@@ -554,6 +554,31 @@ function readMirror() {
   } catch (err) { return null; }
 }
 
+// A change that has not reached the server yet, kept on this device so a lost
+// connection or a closed tab cannot lose it. It is stored the same way it is
+// sent: encrypted with the key that only her passphrase opens, never readable.
+function pendingKey() { return 'planner:pending'; }
+
+function savePending(sealed) {
+  if (!sealed) return;
+  try {
+    localStorage.setItem(pendingKey(), JSON.stringify({ email: state.email, at: Date.now(), sealed }));
+  } catch (err) { /* storage full or blocked: the in-memory copy still exists */ }
+}
+
+function readPending() {
+  try {
+    const raw = localStorage.getItem(pendingKey());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.sealed ? parsed : null;
+  } catch (err) { return null; }
+}
+
+function clearPending() {
+  try { localStorage.removeItem(pendingKey()); } catch (err) { /* nothing cached */ }
+}
+
 function touch() {
   state.dirty = true;
   setSave('saving');
@@ -570,6 +595,7 @@ async function flush(keepalive) {
     const body = state.dek
       ? { sealed: await cryptoLib().encryptDoc(state.dek, state.doc) }
       : { doc: state.doc };
+    if (state.dek) savePending(body.sealed);
     const res = await fetch(state.dek ? '/api/sealed' : '/api/doc', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -577,17 +603,36 @@ async function flush(keepalive) {
       keepalive: Boolean(keepalive),
       body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error('save failed');
+    if (!res.ok) {
+      const failed = new Error('save failed');
+      failed.status = res.status;
+      throw failed;
+    }
     state.dirty = false;
+    state.paused = false;
+    if (state.dek) clearPending();
     setSave('saved');
     mirror();
   } catch (err) {
     setSave('error');
     clearTimeout(state.retryTimer);
+    const status = err && err.status;
+    if (status === 401) {
+      // The session ended under her. Retrying cannot work, and a silent loop
+      // would lose the change, so say it and offer the way back in.
+      state.paused = true;
+      showBannerAction('You were signed out, so your last change is not saved. Sign in again and it will be.', 'Sign in again', () => { state.paused = false; leaveAccount(); });
+      return;
+    }
+    if (status === 413) {
+      state.paused = true;
+      showBannerAction('That change is too large to save. Nothing was lost that was already saved, but the newest change did not go in.', 'Dismiss', () => { state.paused = false; hideBanner(); });
+      return;
+    }
     state.retryTimer = setTimeout(() => flush(), 4000);
   } finally {
     state.inflight = false;
-    if (state.dirty) {
+    if (state.dirty && !state.paused) {
       clearTimeout(state.saveTimer);
       state.saveTimer = setTimeout(() => flush(), 700);
     }
@@ -652,6 +697,21 @@ function bindAuth() {
     const errorEl = document.getElementById('auth-error');
     const submit = document.getElementById('auth-submit');
     errorEl.hidden = true;
+    if (!email) {
+      errorEl.textContent = 'Type your email address.';
+      errorEl.hidden = false;
+      return;
+    }
+    if (!password) {
+      errorEl.textContent = 'Type your password.';
+      errorEl.hidden = false;
+      return;
+    }
+    if (authMode === 'signup' && password.length < 8) {
+      errorEl.textContent = 'Use a password with at least 8 characters.';
+      errorEl.hidden = false;
+      return;
+    }
     submit.disabled = true;
     submit.textContent = authMode === 'signup' ? 'Creating…' : 'Signing in…';
     try {
@@ -675,6 +735,17 @@ function showAuth() {
   if (els.lock) els.lock.classList.add('hidden');
   if (els.setup) els.setup.classList.add('hidden');
   els.auth.classList.remove('hidden');
+  // Always arrive on the sign-in side. Landing on "Create account" after a
+  // sign-out means her own email comes back as "there is already an account",
+  // which reads like a broken account instead of a wrong tab.
+  authMode = 'login';
+  document.querySelectorAll('[data-auth-mode]').forEach((b) => b.classList.toggle('is-on', b.dataset.authMode === 'login'));
+  const pw = document.getElementById('auth-password');
+  if (pw) pw.autocomplete = 'current-password';
+  const submit = document.getElementById('auth-submit');
+  if (submit) submit.textContent = 'Sign in';
+  const errorEl = document.getElementById('auth-error');
+  if (errorEl) { errorEl.hidden = true; errorEl.textContent = ''; }
 }
 
 function showBanner(text) {
@@ -764,8 +835,33 @@ async function openWithKey(unlocked) {
   if (state.sealed) doc = await cryptoLib().decryptDoc(state.dek, state.sealed);
   if (state.legacyPlaintext) doc = await migrateToSealed(doc);
   state.doc = normaliseDoc(doc || emptyDoc());
+  const unsent = await takePending();
+  if (unsent) state.doc = unsent;
   mirror();
   enterApp();
+}
+
+// A change that never reached the server is offered back rather than thrown
+// away, and she is told what each copy holds before choosing.
+async function takePending() {
+  const pending = readPending();
+  if (!pending || !state.dek || (pending.email && state.email && pending.email !== state.email)) return null;
+  let doc = null;
+  try {
+    doc = await cryptoLib().decryptDoc(state.dek, pending.sealed);
+  } catch (err) {
+    clearPending();
+    return null;
+  }
+  if (!doc) { clearPending(); return null; }
+  const when = new Date(pending.at || Date.now());
+  const ok = window.confirm(
+    `A change made on ${when.toLocaleString()} never reached the server.\n\nOn the server: ${backupSummary(state.doc)}.\nThat change: ${backupSummary(doc)}.\n\nRestore that change now? Choosing Cancel keeps the server copy and drops the unsent one.`
+  );
+  clearPending();
+  if (!ok) return null;
+  state.dirty = true;
+  return normaliseDoc(doc);
 }
 
 async function openPlanner() {
@@ -858,6 +954,7 @@ async function exportEncrypted() {
       keyring: live.keyring,
       sealed: live.sealed,
     });
+    showBanner('Encrypted backup saved. It opens with your planner passphrase, or the recovery key that came with it.');
   } catch (err) {
     window.alert('Could not build the file just now.');
   } finally {
@@ -1025,6 +1122,58 @@ function backupSummary(doc) {
   return parts.join(', ');
 }
 
+// Puts an encrypted backup back. The file carries its own keyring, so it opens
+// with the passphrase (or recovery key) that was set when it was made, which is
+// not necessarily the one in use now. Once open, the pages are saved again
+// under the passphrase this account uses today.
+async function importEncryptedBackup(parsed) {
+  const keyring = parsed && parsed.keyring ? parsed.keyring : null;
+  const sealed = parsed && parsed.sealed ? parsed.sealed
+    : (parsed && parsed.iv && parsed.ct ? { iv: parsed.iv, ct: parsed.ct } : null);
+  if (!keyring || !sealed) {
+    throw new Error('That encrypted backup is missing either the locked pages or the key that opens them, so it cannot be restored.');
+  }
+  if (!state.dek) {
+    throw new Error('This planner is not locked with a passphrase, so it cannot hold an encrypted backup. Set a passphrase first.');
+  }
+  const answer = window.prompt('This is an encrypted backup.\n\nType the passphrase that was set when this file was made, or the recovery key that came with it.', '');
+  if (answer === null) return;
+  const text = String(answer || '').trim();
+  if (!text) throw new Error('Nothing was typed, so nothing was restored.');
+  let opened = null;
+  try {
+    opened = await cryptoLib().unwrapWithPassphrase(text, keyring);
+  } catch (err) {
+    try {
+      opened = await cryptoLib().unwrapWithRecovery(text, keyring);
+    } catch (err2) {
+      throw new Error('That passphrase does not open this backup file. It has to be the passphrase that was set when the backup was made, which can be different from the one you use now, and it is case sensitive. The recovery key from the backup works here too.');
+    }
+  }
+  let incoming = null;
+  try {
+    incoming = await cryptoLib().decryptDoc(opened.dek, sealed);
+  } catch (err) {
+    throw new Error('That backup opened but its pages could not be read, so nothing was changed.');
+  }
+  const theirs = backupSummary(incoming);
+  const mine = backupSummary(state.doc);
+  const ok = window.confirm(
+    `The file has ${theirs}.\n\nRestoring it replaces everything in the planner now, which has ${mine}.\n\nA copy of your current planner will be saved to your computer first. Continue?`
+  );
+  if (!ok) return;
+  try {
+    saveJsonFile(`planner-before-import-${todayKey()}.json`, {
+      app: 'planner', version: 1, exportedAt: new Date().toISOString(), email: state.email, doc: state.doc,
+    });
+  } catch (err) { /* the copy is a courtesy */ }
+  state.doc = normaliseDoc(incoming);
+  touch();
+  await flush();
+  route();
+  window.alert('Backup restored. Your previous planner was saved to a file called planner-before-import-' + todayKey() + '.json.');
+}
+
 async function importData(event) {
   const input = event.target;
   const file = input.files && input.files[0];
@@ -1042,7 +1191,9 @@ async function importData(event) {
     const looksSealed = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
       && (parsed.sealed || (parsed.keyring && !parsed.doc) || (parsed.v && parsed.iv && parsed.ct));
     if (looksSealed) {
-      throw new Error('That is an encrypted backup. This version cannot put one back: it holds your locked pages, not readable ones. Use a readable backup to restore.');
+      await importEncryptedBackup(parsed);
+      input.value = '';
+      return;
     }
     const incoming = parsed && parsed.doc ? parsed.doc : parsed;
     if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
@@ -1070,6 +1221,26 @@ async function importData(event) {
     input.value = '';
     window.alert(err.message || 'Could not read that file.');
   }
+}
+
+// Leaves the account without trying to save anything: for the screens where
+// there is nothing open to save, such as a lock screen whose passphrase she
+// cannot remember. The cookie is cleared so a refresh cannot bring her back.
+async function leaveAccount() {
+  try { await api('POST', '/api/logout'); } catch (err) { /* nothing to clear */ }
+  state.doc = null;
+  state.email = null;
+  state.dek = null;
+  state.dekRaw = null;
+  state.keyring = null;
+  state.sealed = null;
+  state.legacyPlaintext = false;
+  state.recoveryText = null;
+  state.dirty = false;
+  state.paused = false;
+  hideBanner();
+  els.accountMenu.classList.add('hidden');
+  showAuth();
 }
 
 async function signOut() {
@@ -3615,6 +3786,16 @@ function bindLockUi() {
     const current = document.getElementById('rekey-current').value;
     const next = document.getElementById('rekey-new').value;
     const next2 = document.getElementById('rekey-new2').value;
+    if (!current) {
+      errEl.textContent = 'Type your current passphrase.';
+      errEl.hidden = false;
+      return;
+    }
+    if (next.length < 8) {
+      errEl.textContent = 'Use a passphrase with at least 8 characters.';
+      errEl.hidden = false;
+      return;
+    }
     if (next !== next2) {
       errEl.textContent = 'Those two new passphrases are not the same.';
       errEl.hidden = false;
@@ -3685,6 +3866,11 @@ function bindCrypto() {
     btn.textContent = 'Unlocking...';
     try {
       const pass = document.getElementById('lock-pass').value;
+      if (!pass) {
+        lockErr.textContent = 'Type your passphrase.';
+        lockErr.hidden = false;
+        return;
+      }
       await openWithKey(await cryptoLib().unwrapWithPassphrase(pass, state.keyring));
     } catch (err) {
       lockErr.textContent = err.message || 'Could not unlock.';
@@ -3693,6 +3879,10 @@ function bindCrypto() {
       btn.disabled = false;
       btn.textContent = 'Unlock';
     }
+  });
+
+  document.getElementById('lock-signout').addEventListener('click', () => {
+    leaveAccount();
   });
 
   document.getElementById('lock-recovery-toggle').addEventListener('click', () => {
@@ -3722,6 +3912,11 @@ function bindCrypto() {
     errEl.hidden = true;
     const pass = document.getElementById('setup-pass').value;
     const pass2 = document.getElementById('setup-pass2').value;
+    if (pass.length < 8) {
+      errEl.textContent = 'Use a passphrase with at least 8 characters.';
+      errEl.hidden = false;
+      return;
+    }
     if (pass !== pass2) {
       errEl.textContent = 'Those two passphrases are not the same.';
       errEl.hidden = false;

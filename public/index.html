@@ -25,7 +25,7 @@
       <button class="auth-tab" data-auth-mode="signup" type="button">Create account</button>
     </div>
 
-    <form id="auth-form" autocomplete="on">
+    <form id="auth-form" novalidate autocomplete="on">
       <label class="field">
         <span>Email</span>
         <input id="auth-email" name="email" type="email" inputmode="email" autocomplete="email" required placeholder="you@example.com" />
@@ -46,7 +46,7 @@
     <div class="auth-mark">2027</div>
     <h1>Unlock your planner</h1>
     <p class="auth-sub">What you write is encrypted in this browser. Your passphrase opens it.</p>
-    <form id="lock-form">
+    <form id="lock-form" novalidate>
       <label class="field">
         <span>Passphrase</span>
         <input id="lock-pass" type="password" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" required placeholder="your passphrase" />
@@ -55,6 +55,7 @@
       <button id="lock-go" class="btn-primary" type="submit">Unlock</button>
       <button id="lock-recovery-toggle" class="ghost wide" type="button">Use my recovery key instead</button>
     </form>
+    <button id="lock-signout" class="ghost wide" type="button">Not your planner? Sign out</button>
     <form id="lock-recovery-form" class="hidden">
       <label class="field">
         <span>Recovery key</span>
@@ -72,7 +73,7 @@
     <div class="auth-mark">2027</div>
     <h1>Change your passphrase</h1>
     <p class="auth-sub">Your writing stays as it is. Only the key that opens it changes, and your recovery key keeps working.</p>
-    <form id="rekey-form">
+    <form id="rekey-form" novalidate>
       <label class="field">
         <span>Current passphrase</span>
         <input id="rekey-current" type="password" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" required placeholder="the one you use now" />
@@ -97,7 +98,7 @@
     <div class="auth-mark">2027</div>
     <h1>Lock your planner</h1>
     <p class="auth-sub">Everything you write is encrypted in this browser before it is saved. Nobody else can read it, not even the people running the server.</p>
-    <form id="setup-form">
+    <form id="setup-form" novalidate>
       <label class="field">
         <span>Passphrase</span>
         <input id="setup-pass" type="password" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="none" required minlength="8" placeholder="at least 8 characters" />
